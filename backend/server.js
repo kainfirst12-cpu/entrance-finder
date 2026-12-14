@@ -78,6 +78,7 @@ import { writeFileSync, readFileSync, mkdirSync, readdirSync, unlinkSync, rmdirS
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { tmpdir } from 'os';
+import { loadJeongsiGuide } from './services/jeongsiGuide.js';
 
 // 비밀번호는 사용자 입력이라 셸에 문자열로 붙이면 명령 주입이 된다.
 // poppler 계열은 전부 execFileSync(인자 배열)로 호출해 셸을 아예 거치지 않는다.
@@ -4137,6 +4138,13 @@ app.get('/api/course/naver-offer', requireAuth, async (req, res) => {
     console.warn('[course/naver-offer]', id, e.message);
     res.status(502).json({ success: false, message: e.message });
   }
+});
+
+// ── 🎯 정시 가이드 — 프리미엄(패스파인더 = 관리자 로그인) 전용. 학원 코드는 메뉴를 체크해도 열리지 않는다(원장 지시 2026-12-14).
+// 유웨이 2027 정시 지원전략 자료집(실채점) 표·요약 — 재배포 금지 자료라 정적 파일이 아니라 이 API 로만 준다.
+app.get('/api/jeongsi/guide', requireAdmin, async (req, res) => {
+  try { res.json({ success: true, ...(await loadJeongsiGuide()) }); }
+  catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 
 // ── 입결 콘솔 (어디가 공식 입시결과 2021~2026 시계열) ──────────

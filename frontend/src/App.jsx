@@ -17,6 +17,7 @@ import SuhaengArchive from './components/SuhaengArchive';
 import { menuAllowed, readMenus } from './menus';
 import InterviewStrategy from './components/InterviewStrategy';
 import SeminarDeck from './components/SeminarDeck';
+import JeongsiGuide from './components/JeongsiGuide';
 import CourseHelper from './components/CourseHelper';
 import Dashboard from './components/Dashboard';
 import AdminDashboard from './components/AdminDashboard';
@@ -567,6 +568,9 @@ export default function App() {
             aiGroup={modelConfig[selectedModel]?.group || selectedModel}
             onAuthError={handleLogout}
           />
+        )}
+        {menuAllowed(menus, role, view) && view === 'jeongsi' && role === 'admin' && (
+          <JeongsiGuide onAuthError={handleLogout} />
         )}
         {menuAllowed(menus, role, view) && view === 'admin' && role === 'admin' && (
           <AdminDashboard onAuthError={handleLogout} />

@@ -20,6 +20,8 @@ export const MENU_ITEMS = [
   { key: 'course', label: '과목 선택 보조(고1 권장과목·이수 계획, 기본 잠금)', optIn: true },
   { key: 'schoolreports', label: '입시 해설 보고서 보관함(서버 저장 — 용량 사용, 기본 잠금)', optIn: true },
 ];
+// 🎯 정시 가이드 — 패스파인더(관리자 로그인) 전용. MENU_ITEMS 에 넣지 않으므로 관리자 대시보드에서 코드에 체크할 수도 없다(2026-12-14).
+export const ADMIN_ONLY_VIEWS = ['jeongsi'];
 export const OPT_IN_MENUS = MENU_ITEMS.filter((m) => m.optIn).map((m) => m.key);
 // view 이름 → 메뉴 key (같은 메뉴에 딸린 화면들)
 const VIEW_MENU = { form: 'form', analyzing: 'form', result: 'form', list: 'list', board: 'list', interview: 'interview' };
@@ -32,6 +34,7 @@ export function readMenus() {
 export function menuAllowed(menus, role, view) {
   if (role === 'admin') return true;
   const key = menuOfView(view);
+  if (ADMIN_ONLY_VIEWS.includes(key)) return false; // 프리미엄(패스파인더) 전용 — 학원 코드에는 절대 안 연다
   if (['dashboard', 'settings', 'admin'].includes(key)) return true;
   if (OPT_IN_MENUS.includes(key)) return Array.isArray(menus) && menus.includes(key); // 직접 체크한 코드만
   return !Array.isArray(menus) || menus.includes(key);

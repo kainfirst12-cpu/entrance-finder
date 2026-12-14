@@ -48,3 +48,7 @@ backend/data/ratio/
 !mcp/seminar-deck/plugin/.mcp.json
 mcp/seminar-deck/node_modules/
 scripts/neis/out/
+
+# 🎯 정시 가이드 자료(유웨이 자료집 — 재배포 금지, 공개 저장소라 올리지 않음). 운영은 DB(ef_settings 'private:jeongsi-2027')에서 읽는다.
+backend/data/jeongsi-2027/
+backend/jeongsi-upload.sql
