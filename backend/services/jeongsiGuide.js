@@ -13,6 +13,8 @@ import { getSetting } from './db.js';
 export const DB_KEY = 'private:jeongsi-2027';
 export const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'jeongsi-2027');
 let cache = null;
+let cachedAt = 0;
+const TTL = 10 * 60 * 1000; // DB 자료를 고치면 재시작 없이 10분 안에 반영
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, f), 'utf8')); } catch { return null; } };
 const readText = (f) => { try { return fs.readFileSync(path.join(DATA_DIR, f), 'utf8'); } catch { return ''; } };
@@ -39,12 +41,12 @@ export function buildFromFiles() {
 }
 
 export async function loadJeongsiGuide() {
-  if (cache) return cache;
+  if (cache && Date.now() - cachedAt < TTL) return cache;
   let fromDb = await getSetting(DB_KEY, null);
   // DB 에는 brotli 압축 base64 로 넣는다({ br }) — 152KB → 65KB
   if (fromDb?.br) { try { fromDb = JSON.parse(zlib.brotliDecompressSync(Buffer.from(fromDb.br, 'base64')).toString('utf8')); } catch { fromDb = null; } }
   const g = fromDb?.sections?.length ? fromDb : buildFromFiles();
   if (!g) throw new Error('정시 가이드 자료가 아직 올라가지 않았습니다(관리자: scripts/jeongsi-upload.mjs)');
-  cache = g;
+  cache = g; cachedAt = Date.now();
   return g;
 }

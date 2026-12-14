@@ -1,7 +1,7 @@
 // 정시 가이드 자료(backend/data/jeongsi-2027 — git 에 안 올림)를 비공개 DB(ef_settings)에 올린다.
 //   cd backend && node scripts/jeongsi-upload.mjs [sql파일경로]
 // DATABASE_URL 이 있으면 바로 넣고, 없으면 같은 내용의 SQL 파일을 만든다(Supabase SQL 편집기·MCP 로 실행).
-// 운영 서버는 첫 요청 때 DB 에서 읽어 기억한다 → 올린 뒤 Railway 재시작(또는 재배포)하면 새 자료가 보인다.
+// 운영 서버는 DB 에서 읽은 자료를 10분 동안 기억한다 → 올리고 10분 안에 새 자료가 보인다.
 import 'dotenv/config';
 import fs from 'fs';
 import zlib from 'zlib';
