@@ -3,6 +3,8 @@ import { API_BASE } from '../apiBase';
 import { univLabel } from '../univName';
 import RoadmapView from './RoadmapView';
 import InterviewPractice from './InterviewPractice';
+import StudentNews from './StudentNews';
+import NewsFrame from './NewsFrame';
 
 // 학생 셀프 페이지 — 선생님이 발급한 열람 코드만으로 본인 내용을 본다.
 // 기록·배치는 읽기 전용이고, 로드맵 체크·수정과 내 자료 올리기는 학생이 직접 한다.
@@ -167,6 +169,8 @@ export default function StudentSelfView({ onBack }) {
           <button onClick={() => { setData(null); setCode(''); setActiveCode(''); }} style={S.outBtn}>나가기</button>
         </div>
 
+        <StudentNews code={activeCode} />
+
         {roadmaps.length > 0 && (
           <>
             <div style={S.secTitle}>
@@ -261,7 +265,10 @@ export default function StudentSelfView({ onBack }) {
               <span style={{ color: '#8492a5', fontSize: 12 }}>{String(r.created_at).slice(0, 10)}</span>
               <span style={{ color: '#1d6fd6', fontSize: 12, fontWeight: 700 }}>{openRec === r.id ? '닫기 ▲' : '펼치기 ▼'}</span>
             </div>
-            {openRec === r.id && r.content && (
+            {openRec === r.id && r.content && r.type === '겨울방학 컨설팅' && (
+              <NewsFrame item={{ kind: r.type, title: r.title, body: r.content, published_at: r.created_at }} />
+            )}
+            {openRec === r.id && r.content && r.type !== '겨울방학 컨설팅' && (
               <div style={S.recBody} dangerouslySetInnerHTML={{ __html: mdPreview(r.content) }} />
             )}
           </div>

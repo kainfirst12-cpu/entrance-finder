@@ -2,6 +2,8 @@
 // DATABASE_URL 이 없으면 자동으로 비활성화되며, 이 경우 로그인은 환경변수 코드(ADMIN_CODE/APP_PASSWORD)로만 동작한다.
 import pg from 'pg';
 import crypto from 'crypto';
+import { NEWS_SCHEMA } from './newsStore.js';
+import { WINTER_SCHEMA } from './winterConsult.js';
 
 const { Pool } = pg;
 
@@ -292,6 +294,9 @@ export async function initDb() {
     `);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_ef_roadmaps_student ON ef_roadmaps(student_id);`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_ef_roadmap_items_map ON ef_roadmap_items(roadmap_id);`);
+
+    await pool.query(NEWS_SCHEMA); // 📰 소식란
+    await pool.query(WINTER_SCHEMA); // ❄️ 겨울방학 컨설팅
 
     // 대표 내신(전 교과 환산 등급) — 분석 폼에 입력한 값을 그대로 보관한다.
     // 이게 없으면 입결 콘솔이 분석 본문에서 등급을 정규식으로 추정하다가 엉뚱한 숫자를 집는다.

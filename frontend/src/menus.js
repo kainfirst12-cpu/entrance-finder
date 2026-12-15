@@ -21,7 +21,8 @@ export const MENU_ITEMS = [
   { key: 'schoolreports', label: '입시 해설 보고서 보관함(서버 저장 — 용량 사용, 기본 잠금)', optIn: true },
 ];
 // 🎯 정시 가이드 — 패스파인더(관리자 로그인) 전용. MENU_ITEMS 에 넣지 않으므로 관리자 대시보드에서 코드에 체크할 수도 없다(2026-12-14).
-export const ADMIN_ONLY_VIEWS = ['jeongsi'];
+// 📰 소식란 관리(news)·❄️ 겨울방학 컨설팅(winter)도 패스파인더 전용 — 학생은 학생 코드 화면에서 읽는다(2026-12-15).
+export const ADMIN_ONLY_VIEWS = ['jeongsi', 'news', 'winter'];
 export const OPT_IN_MENUS = MENU_ITEMS.filter((m) => m.optIn).map((m) => m.key);
 // view 이름 → 메뉴 key (같은 메뉴에 딸린 화면들)
 const VIEW_MENU = { form: 'form', analyzing: 'form', result: 'form', list: 'list', board: 'list', interview: 'interview' };

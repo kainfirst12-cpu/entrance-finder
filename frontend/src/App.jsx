@@ -18,6 +18,8 @@ import { menuAllowed, readMenus } from './menus';
 import InterviewStrategy from './components/InterviewStrategy';
 import SeminarDeck from './components/SeminarDeck';
 import JeongsiGuide from './components/JeongsiGuide';
+import NewsManager from './components/NewsManager';
+import WinterConsult from './components/WinterConsult';
 import CourseHelper from './components/CourseHelper';
 import Dashboard from './components/Dashboard';
 import AdminDashboard from './components/AdminDashboard';
@@ -563,6 +565,17 @@ export default function App() {
         )}
         {menuAllowed(menus, role, view) && view === 'seminar' && (
           <SeminarDeck
+            getActiveKey={getActiveKey}
+            selectedModel={selectedModel}
+            aiGroup={modelConfig[selectedModel]?.group || selectedModel}
+            onAuthError={handleLogout}
+          />
+        )}
+        {view === 'news' && role === 'admin' && (
+          <NewsManager onAuthError={handleLogout} />
+        )}
+        {view === 'winter' && role === 'admin' && (
+          <WinterConsult
             getActiveKey={getActiveKey}
             selectedModel={selectedModel}
             aiGroup={modelConfig[selectedModel]?.group || selectedModel}

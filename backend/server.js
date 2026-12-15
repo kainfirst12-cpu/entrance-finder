@@ -14,6 +14,8 @@ import {
   setStudentCode, getStudentByCode, getStudentDossier,
   getStudentIdByCode, countStudentUploads, deleteStudentUpload,
 } from './services/boardStore.js';
+import { registerNewsRoutes } from './services/newsStore.js';
+import { registerWinterRoutes } from './services/winterConsult.js';
 import { searchEntries as searchIpgyeolEntries, univLabel as ipgUnivLabel, REGIONS as IPG_REGIONS, TRACKS as IPG_TRACKS } from './services/ipgyeolSearch.js';
 import { fieldOf } from './services/deptField.js';
 import { attachSkypassNotes, hasScaleWarning, skypassLoaded } from './services/skypassNotes.js';
@@ -66,6 +68,7 @@ import {
   listUsersWithStats, listActiveSessions, listRecentLogs,
   createSession, touchSession, logEvent, lookupGeo,
   getSetting, setSetting, adminOwnerId,
+  getPool,
 } from './services/db.js';
 import { startRatioCron, runInBackground as ratioRunInBackground, refreshSources as ratioRefreshSources, ratioStatus, selfCheck as ratioSelfCheck, upcomingDeadlines } from './services/ratioCron.js';
 import { listUnivs as ratioListUnivs, currentOf as ratioCurrentOf, seriesOf as ratioSeriesOf } from './services/ratioStore.js';
@@ -2693,6 +2696,26 @@ app.delete('/api/board/students/:id/code', requireAuth, async (req, res) => {
     res.json({ success: true });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
+// 📰 소식란 — 관리자가 쓰고, 그 관리자의 학생만 학생 코드로 읽는다
+registerNewsRoutes(app, { getPool, dbEnabled, requireAdmin });
+
+// ❄️ 겨울방학 학생부 집중 컨설팅 — 패스파인더(관리자) 전용. 대학 자료는 면접 전략과 같은 출처 + 어디가 입결
+async function winterUnivFacts({ univ, dept, type }) {
+  const who = `${univ} ${dept} ${type}`.trim();
+  const f = univFacts(univ, type || '종합');
+  const { results } = dept ? searchIpgyeolEntries({ univKeywords: [univ], deptKeywords: [dept], limit: 60 }) : { results: [] };
+  // 이름에 '들어 있는' 대학까지 찾으므로(서울대 → 남서울대) 앞부분이 같은 대학만 남긴다
+  const same = results.filter((r) => r.univ.name.replace(/\s/g, '').startsWith(univ.replace(/\s|학교$/g, ''))).slice(0, 8);
+  const cuts = same.map((r) => `- ${r.univ.name} ${r.entry.dept} ${r.entry.track}(${r.entry.typeName}) ${r.match.cutYear}학년도 70%컷 ${r.match.cut70} · 경쟁률 ${r.match.rate ?? '자료 없음'} · 모집 ${r.match.recruit ?? '자료 없음'}`);
+  return [
+    f?.text && `[대학어디가 ${f.year} 입시가이드 · ${f.name}]\n${f.text}`,
+    cuts.length && `[어디가 입결 — 9등급제 기준]\n${cuts.join('\n')}`,
+    await kbExcerpt(`${who} 학생부종합 평가요소 인재상 전형방법`, ['대학별전형'], '지식베이스 발췌 · 대학별전형', 5, 900, { serverEmbed: true }),
+  ].filter(Boolean).join('\n\n');
+}
+registerWinterRoutes(app, { getPool, dbEnabled, requireAdmin, getStudentDossier, addRecord, updateRecord,
+  callAI: callAIModel, univFacts: winterUnivFacts, aiError: friendlyAIError });
+
 // 공개 조회 — 코드 자체가 인증 (읽기 전용)
 app.get('/api/student-view/:code', async (req, res) => {
   try {
