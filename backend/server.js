@@ -15,6 +15,7 @@ import {
   getStudentIdByCode, countStudentUploads, deleteStudentUpload,
 } from './services/boardStore.js';
 import { registerNewsRoutes } from './services/newsStore.js';
+import { makeMaterialStore, registerMaterialRoutes } from './services/materialStore.js';
 import { registerWinterRoutes } from './services/winterConsult.js';
 import { searchEntries as searchIpgyeolEntries, univLabel as ipgUnivLabel, REGIONS as IPG_REGIONS, TRACKS as IPG_TRACKS } from './services/ipgyeolSearch.js';
 import { fieldOf } from './services/deptField.js';
@@ -2713,7 +2714,9 @@ async function winterUnivFacts({ univ, dept, type }) {
     await kbExcerpt(`${who} 학생부종합 평가요소 인재상 전형방법`, ['대학별전형'], '지식베이스 발췌 · 대학별전형', 5, 900, { serverEmbed: true }),
   ].filter(Boolean).join('\n\n');
 }
+registerMaterialRoutes(app, { getPool, dbEnabled, requireAuth, requireAdmin, canEditStudent });
 registerWinterRoutes(app, { getPool, dbEnabled, requireAdmin, getStudentDossier, addRecord, updateRecord,
+  materials: makeMaterialStore(getPool).digest,
   callAI: callAIModel, univFacts: winterUnivFacts, aiError: friendlyAIError });
 
 // 공개 조회 — 코드 자체가 인증 (읽기 전용)

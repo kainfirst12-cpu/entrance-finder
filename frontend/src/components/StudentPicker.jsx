@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { API_BASE } from '../apiBase';
+import { groupStudents } from '../studentGroups';
 
 // 학생 보드(ef_students) 목록에서 학생을 고르는 공용 셀렉터.
 // onChange(student|null) — student는 보드의 학생 객체(grades/records 포함).
@@ -25,10 +26,14 @@ export default function StudentPicker({ value, onChange, style, placeholder = '�
       onChange={(e) => onChange?.(students.find((s) => String(s.id) === e.target.value) || null)}
     >
       <option value="">{students.length ? placeholder : (msg || '보드에 학생 없음')}</option>
-      {students.map((s) => (
-        <option key={s.id} value={s.id}>
-          {s.name}{s.school ? ` · ${s.school}` : ''}{s.grade ? ` · ${s.grade}` : ''}
-        </option>
+      {groupStudents(students, 'both').map(([label, list]) => (
+        <optgroup key={label} label={label}>
+          {list.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}{s.school ? ` · ${s.school}` : ''}{s.grade ? ` · ${s.grade}` : ''}
+            </option>
+          ))}
+        </optgroup>
       ))}
     </select>
   );

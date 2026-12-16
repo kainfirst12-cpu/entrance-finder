@@ -29,10 +29,14 @@ export async function listStudents(ownerId) {
 export async function upsertStudentByName(ownerId, f = {}) {
   const pool = getPool();
   const { rows } = await pool.query(
-    `SELECT * FROM ef_students WHERE owner_id = $1 AND name = $2 ORDER BY id LIMIT 1`,
+    `SELECT * FROM ef_students WHERE owner_id = $1 AND name = $2 ORDER BY id`,
     [ownerId, f.name || '이름없음']
   );
-  let student = rows[0];
+  // 이름이 같은 학생이 다른 학교에도 있다(김민서 등) — 학교를 알면 같은 학교 학생에게만 붙인다.
+  // '경남외고'와 '경남외국어고등학교'는 같은 학교로 본다
+  const key = (x) => String(x || '').replace(/\s+/g, '').replace(/고등학교$|고$/, '').replace(/외국어$/, '외').replace(/여자$/, '여');
+  const school = key(f.school);
+  let student = !school ? rows[0] : rows.find((r) => key(r.school) === school) || rows.find((r) => !key(r.school));
   if (!student) {
     return createStudent(ownerId, f);
   }

@@ -1,9 +1,11 @@
 // src/components/StudentList.jsx — 학생 관리 (학생 보드 기반)
 // 보드(ef_students)의 학생을 그대로 보여주고, 신규 등록·기록 추가·AI 컨설턴트 브리핑까지 한 화면에서.
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { API_BASE } from '../apiBase';
 import { analysisDataFromRecord, isRestorableRecord } from '../analysisRecord';
 import { useAssistantAgent } from '../assistant/useAssistantAgent';
+import { byGrade, gradeOf, groupStudents, schoolOf } from '../studentGroups';
+import StudentMaterials from './StudentMaterials';
 
 const token = () => localStorage.getItem('ef_token');
 
@@ -81,6 +83,14 @@ export default function StudentList({ onNewAnalysis, onAuthError, onOpenAnalysis
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const [mode, setMode] = useState(() => { try { return localStorage.getItem('ef_students_group') || 'grade'; } catch { return 'grade'; } });
+  const [gradeF, setGradeF] = useState('');
+  const [schoolF, setSchoolF] = useState('');
+  const [closed, setClosed] = useState({});      // 접어 둔 묶음
+  const [mats, setMats] = useState({});          // 학생 id → {n, analyzed, last}
+  const [matStudent, setMatStudent] = useState(null);
+  const [impMsg, setImpMsg] = useState('');
+  const impRef = useRef(null);
 
   // 신규 등록
   const [showAdd, setShowAdd] = useState(false);
@@ -102,13 +112,19 @@ export default function StudentList({ onNewAnalysis, onAuthError, onOpenAnalysis
       })
       .catch((e) => { if (e.auth) onAuthError?.(); else setError(e.message); })
       .finally(() => setLoading(false));
+    api('/api/board/material-counts').then((j) => setMats(Object.fromEntries((j.items || []).map((m) => [m.student_id, m])))).catch(() => { /* 자료 수는 없어도 목록은 쓴다 */ });
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
   const nfc = (s) => (s || '').normalize('NFC');
-  const filtered = students.filter((s) =>
+  const filtered = students.filter((s) => (!gradeF || gradeOf(s) === gradeF) && (!schoolF || schoolOf(s) === schoolF) &&
     [s.name, s.school, s.grade, s.major, s.target_univ].some((v) => nfc(v).includes(nfc(search))));
+
+  const tally = (fn, list = students) => [...list.reduce((m, s) => m.set(fn(s), (m.get(fn(s)) || 0) + 1), new Map())];
+  const grades = tally(gradeOf).sort(([a], [b]) => byGrade(a, b));
+  const schools = tally(schoolOf, students.filter((s) => !gradeF || gradeOf(s) === gradeF)).sort(([a], [b]) => a.localeCompare(b, 'ko'));
+  const pickMode = (m) => { setMode(m); setClosed({}); try { localStorage.setItem('ef_students_group', m); } catch { /* 저장 불가 */ } };
 
   const addStudent = async () => {
     if (!nf.name.trim()) return;
@@ -120,6 +136,20 @@ export default function StudentList({ onNewAnalysis, onAuthError, onOpenAnalysis
       setShowAdd(false); load();
     } catch (e) { if (e.auth) onAuthError?.(); else alert('등록 오류: ' + e.message); }
     finally { setAdding(false); }
+  };
+
+  // 📚 자료 묶음 올리기(관리자) — 드라이브 «학생별» 폴더를 정리해 만든 JSON 을 학생마다 나눠 보낸다
+  const importBundle = async (file) => {
+    if (!file) return;
+    let list; try { list = JSON.parse(await file.text()).students; if (!Array.isArray(list)) throw new Error(); } catch { setImpMsg('⚠ 자료 묶음 파일(.json)이 아닙니다'); return; }
+    let added = 0, updated = 0; const bad = [];
+    for (const [i, st] of list.entries()) {
+      setImpMsg(`올리는 중… ${i + 1}/${list.length}명 (${st.name}) — 이 화면을 닫지 마세요`);
+      try { const j = await api('/api/board/materials/import', { method: 'POST', body: st }); if (!j.success) throw new Error(j.message); added += j.added; updated += j.updated; }
+      catch (e) { if (e.auth) { onAuthError?.(); return; } bad.push(`${st.name}(${e.message})`); }
+    }
+    setImpMsg(`${bad.length ? '⚠' : '✓'} ${list.length - bad.length}명 · 새 자료 ${added}건 · 갱신 ${updated}건${bad.length ? ` · 실패: ${bad.join(', ')} — 같은 파일을 다시 올리면 이어집니다` : ''}`);
+    load();
   };
 
   const addRecordTo = async (s) => {
@@ -224,11 +254,18 @@ export default function StudentList({ onNewAnalysis, onAuthError, onOpenAnalysis
           <button className="btn-analyze" style={{ background: 'rgba(255,255,255,0.08)', color: '#e8eef3' }} onClick={() => setShowAdd((v) => !v)}>
             ➕ 새 학생 등록
           </button>
+          {localStorage.getItem('ef_role') === 'admin' && (
+            <>
+              <button className="btn-analyze" style={{ background: 'rgba(255,255,255,0.08)', color: '#e8eef3' }} disabled={impMsg.startsWith('올리는')} onClick={() => impRef.current?.click()}>📚 자료 묶음 올리기</button>
+              <input ref={impRef} type="file" accept=".json" style={{ display: 'none' }} onChange={(e) => { importBundle(e.target.files[0]); e.target.value = ''; }} />
+            </>
+          )}
           <button className="btn-analyze" onClick={onNewAnalysis}>✨ 새 분석 시작</button>
         </div>
       </div>
 
       {error && <div style={S.error}>⚠ {error}</div>}
+      {impMsg && <div role="status" style={{ margin: '14px 32px 0', fontSize: 14, color: impMsg.startsWith('⚠') ? '#ff9c9c' : '#5ed3a0' }}>{impMsg}</div>}
 
       {/* 신규 등록 — 생기부 분석 없이도 학생을 만들고 수행평가부터 쌓을 수 있음 */}
       {showAdd && (
@@ -252,6 +289,16 @@ export default function StudentList({ onNewAnalysis, onAuthError, onOpenAnalysis
         <input className="search-input" placeholder="🔍 이름 · 학교 · 학년 · 전공 · 목표대학 검색"
           value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
+      <div style={S.filters}>
+        <span style={S.fLabel}>묶어 보기</span>
+        {[['grade', '학년별'], ['school', '학교별'], ['name', '이름순']].map(([k, t]) => <button key={k} aria-pressed={mode === k} style={{ ...S.fBtn, ...(mode === k ? S.fOn : {}) }} onClick={() => pickMode(k)}>{t}</button>)}
+        <span style={{ ...S.fLabel, marginLeft: 10 }}>학년</span>
+        {[['', students.length], ...grades].map(([g, n]) => <button key={g} aria-pressed={gradeF === g} style={{ ...S.fBtn, ...(gradeF === g ? S.fOn : {}) }} onClick={() => { setGradeF(g); setSchoolF(''); }}>{g || '전체'} {n}</button>)}
+        <select aria-label="학교" style={{ ...S.input, padding: '6px 10px', marginLeft: 10 }} value={schoolF} onChange={(e) => setSchoolF(e.target.value)}>
+          <option value="">모든 학교 ({schools.length}곳)</option>
+          {schools.map(([g, n]) => <option key={g} value={g}>{g} ({n}명)</option>)}
+        </select>
+      </div>
 
       {loading ? (
         <div className="loading-wrap"><div className="spinner" /><p>학생 보드 불러오는 중...</p></div>
@@ -267,8 +314,13 @@ export default function StudentList({ onNewAnalysis, onAuthError, onOpenAnalysis
           )}
         </div>
       ) : (
-        <div style={S.grid}>
-          {filtered.map((s) => {
+        groupStudents(filtered, mode).map(([label, list]) => (
+        <section key={label} style={{ margin: '0 32px 18px' }}>
+          <button style={S.groupHead} aria-expanded={!closed[label]} onClick={() => setClosed((c) => ({ ...c, [label]: !c[label] }))}>
+            <span style={{ width: 14 }}>{closed[label] ? '▸' : '▾'}</span>{label}<span style={S.groupN}>{list.length}명</span>
+          </button>
+          {!closed[label] && <div style={S.grid}>
+          {list.map((s) => {
             const counts = typeCounts(s);
             const gpa = latestGpa(s);
             const brief = latestBrief(s);
@@ -293,6 +345,7 @@ export default function StudentList({ onNewAnalysis, onAuthError, onOpenAnalysis
                 </div>
 
                 <div style={S.btnRow}>
+                  <button style={{ ...S.smBtn, ...S.matBtn }} onClick={() => setMatStudent(s)}>📚 수행평가 자료 {mats[s.id]?.n || 0}{mats[s.id]?.analyzed ? ' · 분석 있음' : ''}</button>
                   <button style={S.smBtn} onClick={() => { setOpenId(open ? null : s.id); setOpenRec(null); }}>
                     {open ? '접기 ▲' : `기록·브리핑 보기 (${(s.records || []).length}) ▼`}
                   </button>
@@ -351,8 +404,12 @@ export default function StudentList({ onNewAnalysis, onAuthError, onOpenAnalysis
               </div>
             );
           })}
-        </div>
+          </div>}
+        </section>
+        ))
       )}
+
+      {matStudent && <StudentMaterials student={matStudent} onClose={() => { setMatStudent(null); load(); }} onAuthError={onAuthError} />}
 
       {/* 기록 본문 큰 화면 뷰어 */}
       {viewRec && (
@@ -382,6 +439,13 @@ export default function StudentList({ onNewAnalysis, onAuthError, onOpenAnalysis
 }
 
 const S = {
+  filters: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', margin: '12px 32px 16px' },
+  fLabel: { fontSize: 12.5, color: '#9db0bd' },
+  fBtn: { border: '1px solid rgba(255,255,255,0.16)', background: 'transparent', color: '#cfd8e0', borderRadius: 999, padding: '6px 13px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' },
+  fOn: { background: '#C9A45C', border: '1px solid #C9A45C', color: '#0E1A33' },
+  groupHead: { display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', background: 'none', border: 0, borderBottom: '1px solid rgba(255,255,255,0.14)', color: '#e8eef3', fontSize: 15.5, fontWeight: 800, padding: '8px 2px', marginBottom: 10, cursor: 'pointer' },
+  groupN: { fontSize: 12.5, fontWeight: 600, color: '#9db0bd' },
+  matBtn: { color: '#e2c68b', borderColor: 'rgba(201,164,92,0.5)', background: 'rgba(201,164,92,0.1)' },
   error: { background: 'rgba(248,113,113,0.12)', border: '1px solid rgba(248,113,113,0.4)', color: '#f87171', borderRadius: 10, padding: '9px 13px', fontSize: 13, margin: '0 0 12px' },
   addBox: { background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 12, padding: '14px 16px', marginBottom: 14 },
   input: { background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 8, color: '#e8eef3', padding: '8px 10px', fontSize: 13 },

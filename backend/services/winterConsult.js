@@ -176,6 +176,12 @@ ${clip(roadmaps, 4000) || '없음'}
 [학생 기록 ${records.length}건]
 ${recText || '없음'}
 
+[수행평가 자료함 — 종합 분석]
+${clip(dossier.materials?.analysis || '', 16000) || '없음'}
+
+[수행평가 자료함 — 활동 목록(학기·과목별)]
+${clip(dossier.materials?.list || '', 16000) || '없음'}
+
 [추가로 올린 학생부·산출물]
 ${clip(row.source_text, 60000) || '없음'}
 
@@ -265,7 +271,8 @@ export function registerWinterRoutes(app, d) {
     if (st.key === 'univ' && !row.targets?.length) return bad(res, 400, '목표 대학을 먼저 입력하고 저장해 주세요');
     const dossier = await d.getStudentDossier(row.student_id);
     if (!dossier) return bad(res, 404, '학생을 찾을 수 없습니다');
-    if (!row.source_text.trim() && !(dossier.records || []).some((r) => r.content && r.type !== WINTER_RECORD_TYPE)) {
+    dossier.materials = await d.materials?.(row.student_id);
+    if (!row.source_text.trim() && !dossier.materials?.list && !dossier.materials?.analysis && !(dossier.records || []).some((r) => r.content && r.type !== WINTER_RECORD_TYPE)) {
       return bad(res, 400, '분석할 자료가 없습니다. 학생부 파일을 올리거나 생기부 분석·수행평가 기록을 먼저 남겨 주세요');
     }
     const id = `${row.id}:${st.key}`;

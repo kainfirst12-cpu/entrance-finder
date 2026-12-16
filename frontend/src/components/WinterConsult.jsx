@@ -3,6 +3,7 @@ import { API_BASE } from '../apiBase';
 import { newsDocument } from '../newsHtml';
 import NewsFrame from './NewsFrame';
 import StudentPicker from './StudentPicker';
+import { gradeOf } from '../studentGroups';
 
 // ❄️ 겨울방학 학생부 집중 컨설팅 — 관리자(패스파인더) 전용.
 // 학생 고르기 → 목표 대학·수강 예정 과목·학생부 자료 → 단계별 초안(AI) → 선생님이 고쳐 저장 → 학생에게 공개.
@@ -133,7 +134,7 @@ export default function WinterConsult({ getActiveKey, selectedModel, aiGroup, on
         <p style={S.dim}>학생을 고르면 5단계 분석과 종합 컨설팅까지 결과물 6종을 차례로 만듭니다.</p>
         <div style={S.card}>
           <div style={S.row}>
-            <label style={{ ...S.lab, flex: '1 1 220px' }}>학생<StudentPicker value={student} onChange={setStudent} placeholder="학생을 골라 주세요" style={S.in} /></label>
+            <label style={{ ...S.lab, flex: '1 1 220px' }}>학생<StudentPicker value={student} onChange={(s) => { setStudent(s); const g = gradeOf(s); if (g === '고1') setTrack('build'); if (g === '고2') setTrack('final'); }} placeholder="학생을 골라 주세요" style={S.in} /></label>
             <label style={{ ...S.lab, flex: '1 1 260px' }}>프로그램<select value={track} onChange={(e) => setTrack(e.target.value)} style={S.in}>{tracks.map((t) => <option key={t.key} value={t.key}>{t.name} — {t.label}</option>)}</select></label>
             <button type="button" disabled={!student || !!busy} onClick={create} style={{ ...S.btn, ...S.gold, opacity: student ? 1 : 0.5 }}>컨설팅 시작</button>
           </div>
