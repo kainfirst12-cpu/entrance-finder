@@ -13,7 +13,7 @@
 ```bash
 npm install cheerio
 node scrape-adiga-jeongsi.mjs probe     # 처음 한 번: 정시 표가 나오는 전형 코드와 머리글 확인
-node scrape-adiga-jeongsi.mjs           # 218개 대학 → out/adiga-jeongsi-raw/ (끊기면 다시 실행하면 이어받기)
+node scrape-adiga-jeongsi.mjs           # 218개 대학 × 전형 코드 05·03·06, 모든 쪽 → out/adiga-jeongsi-raw/ (약 1시간 반, 끊기면 다시 실행하면 이어받기)
 node scrape-procollege.mjs probe        # 처음 한 번: 검색 양식 칸 이름·쪽 넘김 확인
 node scrape-procollege.mjs              # → out/procollege-2026.json (정시·추가모집 행만)
 node build-jeongsi-ipgyeol.mjs          # → backend/data/jeongsi-ipgyeol/data.json, 머리글 종류·행 수 출력
@@ -21,6 +21,9 @@ cd ../../backend && node scripts/jeongsi-ipgyeol-upload.mjs   # 운영 DB에 올
 ```
 
 ## 확인할 것
+- 어디가는 한 쪽에 10행만 줍니다(쪽 크기 지정은 무시됨). 수집기가 마지막 쪽까지 넘기므로, `build` 출력에서 서울대·연세대처럼 큰 대학의 행 수가 수십 행 이상인지 봅니다(2026: 서울대 82, 고려대 159).
+- 급하면 `ADIGA_CODES=05 node scrape-adiga-jeongsi.mjs`로 수능위주만 먼저 받아 올리고, 나중에 `ADIGA_CODES=03,06`으로 실기·기타 안의 정시 행을 덧붙입니다.
+- 70%컷은 «백분위 70%»의 «평균백분위» 칸입니다. `build` 출력의 «고른 칸» 줄이 `pct70=수능 백분위 70% 평균백분위`인지 봅니다.
 - `probe` 결과에서 4년제 «백분위 70%컷»에 해당하는 머리글이 잡히는지 봅니다. `build` 출력의 «백분위 70%컷 있는 행» 수가 0이면 머리글 이름이 예상과 다른 것이니 출력 내용을 Claude에게 보여 주세요.
 - 전문대학포털은 쪽마다 양식을 다시 보내는 방식입니다. `probe`에서 `pageName`이 비어 있으면 출력 내용을 Claude에게 보여 주세요.
 - 새 학년도가 나오면 `scrape-adiga-jeongsi.mjs`의 `SYR`, `PC_YEAR=2027 node scrape-procollege.mjs`처럼 연도만 바꿔 다시 돌립니다.
