@@ -11,7 +11,7 @@
 ## 순서 (원장님 PC, 이 폴더에서)
 
 ```bash
-npm install
+npm install cheerio
 node scrape-adiga-jeongsi.mjs probe     # 처음 한 번: 정시 표가 나오는 전형 코드와 머리글 확인
 node scrape-adiga-jeongsi.mjs           # 218개 대학 → out/adiga-jeongsi-raw/ (끊기면 다시 실행하면 이어받기)
 node scrape-procollege.mjs probe        # 처음 한 번: 검색 양식 칸 이름·쪽 넘김 확인
