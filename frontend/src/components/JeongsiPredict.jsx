@@ -207,6 +207,8 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections }) {
                   </tr>
                   {open && (
                     <tr><td colSpan={13} style={{ ...td, whiteSpace: 'normal', background: '#1a2029' }}>
+                      {/* 목록 표가 옆으로 넓어도 펼친 글은 보이는 폭 안에서 줄바꿈되도록 왼쪽에 붙여 둔다 */}
+                      <div style={{ position: 'sticky', left: 8, maxWidth: 'min(860px, calc(100vw - 380px))' }}>
                       {r.ch.items.map((it, j) => (
                         <div key={j} style={{ marginBottom: 8 }}>
                           <div style={{ fontSize: 11.5, color: it.strong ? '#e05b7a' : '#e08a4b', fontWeight: 700 }}>{it.strong ? '이 학과 · ' : `${r.univ} · `}{it.title.replace(/^\[|\]$/g, '')}</div>
@@ -214,6 +216,7 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections }) {
                         </div>
                       ))}
                       <div style={{ fontSize: 11, color: '#8b95a5' }}>출처: 유웨이 2027학년도 정시 지원전략 자료집(실채점) — 자세한 표는 «🔁 변경 사항» 탭</div>
+                      </div>
                     </td></tr>
                   )}
                 </Fragment>
