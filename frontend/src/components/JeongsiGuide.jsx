@@ -3,6 +3,7 @@ import { API_BASE } from '../apiBase';
 import { mdPreview } from '../mdPreview';
 import StudentPicker from './StudentPicker';
 import { ScoreTab } from './JeongsiScore';
+import { UnivPredictTab, CollegeTab } from './JeongsiPredict';
 
 // 🎯 정시 가이드 — 패스파인더(관리자 로그인) 전용. 서버 /api/jeongsi/guide 도 requireAdmin.
 // 자료: 유웨이 2027 정시 지원전략 자료집(실채점) 표·요약 + 유웨이 입시매니저 분석자료 요약 (backend/data/jeongsi-2027).
@@ -12,6 +13,8 @@ const TABS = [
   { k: 'strategy', label: '📌 핵심 전략' },
   { k: 'score', label: '📊 성적 위치(실채점)' },
   { k: 'reflect', label: '⚖️ 대학별 반영 비교' },
+  { k: 'predict', label: '🎯 4년제 합격 판정' },
+  { k: 'college', label: '🏫 전문대 찾기' },
   { k: 'plan', label: '🧩 가·나·다군 조합' },
   { k: 'changes', label: '🔁 변경 사항' },
   { k: 'special', label: '🩺 의약학·계약·신설' },
@@ -286,6 +289,8 @@ export default function JeongsiGuide({ onAuthError }) {
 
       {tab === 'score' && <ScoreTab g={g} sc={sc} setSc={setSc} />}
       {tab === 'reflect' && <ReflectTab g={g} sc={sc} setSc={setSc} />}
+      {tab === 'predict' && <UnivPredictTab sc={sc} setSc={setSc} onAuthError={onAuthError} />}
+      {tab === 'college' && <CollegeTab sc={sc} setSc={setSc} onAuthError={onAuthError} />}
       {tab === 'plan' && <PlanTab g={g} plan={plan} setPlan={setPlan} />}
 
       {['changes', 'special', 'all'].includes(tab) && (

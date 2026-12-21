@@ -52,3 +52,8 @@ scripts/neis/out/
 # 🎯 정시 가이드 자료(유웨이 자료집 — 재배포 금지, 공개 저장소라 올리지 않음). 운영은 DB(ef_settings 'private:jeongsi-2027')에서 읽는다.
 backend/data/jeongsi-2027/
 backend/jeongsi-upload.sql
+
+# 🎯 정시 합격 판정·전문대 찾기 자료(어디가 정시 + 전문대학포털 정시 — 협의회 저작물이라 공개 저장소에 안 올림). 운영은 DB(ef_settings 'private:jeongsi-ipgyeol')에서 읽는다.
+backend/data/jeongsi-ipgyeol/
+backend/jeongsi-ipgyeol-upload.sql
+scripts/jeongsi-ipgyeol/out/

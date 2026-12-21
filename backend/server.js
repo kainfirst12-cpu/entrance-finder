@@ -83,6 +83,7 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { tmpdir } from 'os';
 import { loadJeongsiGuide } from './services/jeongsiGuide.js';
+import { loadJeongsiIpgyeol } from './services/jeongsiIpgyeol.js';
 
 // 비밀번호는 사용자 입력이라 셸에 문자열로 붙이면 명령 주입이 된다.
 // poppler 계열은 전부 execFileSync(인자 배열)로 호출해 셸을 아예 거치지 않는다.
@@ -4170,6 +4171,11 @@ app.get('/api/course/naver-offer', requireAuth, async (req, res) => {
 // 유웨이 2027 정시 지원전략 자료집(실채점) 표·요약 — 재배포 금지 자료라 정적 파일이 아니라 이 API 로만 준다.
 app.get('/api/jeongsi/guide', requireAdmin, async (req, res) => {
   try { res.json({ success: true, ...(await loadJeongsiGuide()) }); }
+  catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+// 🎯 정시 합격 판정(4년제, 어디가 2026 정시 70%컷)·전문대 찾기(전문대학포털 2026 정시) — 협의회 저작물, 관리자 전용
+app.get('/api/jeongsi/ipgyeol', requireAdmin, async (req, res) => {
+  try { res.json({ success: true, ...(await loadJeongsiIpgyeol()) }); }
   catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
 

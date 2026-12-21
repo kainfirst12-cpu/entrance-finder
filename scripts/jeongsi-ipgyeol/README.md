@@ -1,0 +1,26 @@
+# 정시 합격 판정·전문대 찾기 자료 만들기
+
+정시 가이드의 «🎯 4년제 합격 판정», «🏫 전문대 찾기» 탭이 쓰는 자료입니다.
+
+- **4년제:** 대학어디가 대학별 입시결과 — 2026학년도 정시(수능위주) 모집단위별 경쟁률·충원·백분위 50%/70%컷
+- **전문대:** 전문대학포털 전년도 입시결과 — 2026학년도 정시 학과별 경쟁률·합격자 평균·최저(수능/학생부)
+
+두 자료 모두 협의회 저작물이라 공개 저장소에 올리지 않습니다(.gitignore). 운영 서버는 비공개 DB(`ef_settings`, key `private:jeongsi-ipgyeol`)에서 읽습니다.
+전문대학포털 자료는 수익 목적 이용에 협의회 허락이 필요하므로 패스파인더 관리자 화면에서만 씁니다.
+
+## 순서 (원장님 PC, 이 폴더에서)
+
+```bash
+npm install
+node scrape-adiga-jeongsi.mjs probe     # 처음 한 번: 정시 표가 나오는 전형 코드와 머리글 확인
+node scrape-adiga-jeongsi.mjs           # 218개 대학 → out/adiga-jeongsi-raw/ (끊기면 다시 실행하면 이어받기)
+node scrape-procollege.mjs probe        # 처음 한 번: 검색 양식 칸 이름·쪽 넘김 확인
+node scrape-procollege.mjs              # → out/procollege-2026.json (정시·추가모집 행만)
+node build-jeongsi-ipgyeol.mjs          # → backend/data/jeongsi-ipgyeol/data.json, 머리글 종류·행 수 출력
+cd ../../backend && node scripts/jeongsi-ipgyeol-upload.mjs   # 운영 DB에 올림(10분 안에 화면 반영)
+```
+
+## 확인할 것
+- `probe` 결과에서 4년제 «백분위 70%컷»에 해당하는 머리글이 잡히는지 봅니다. `build` 출력의 «백분위 70%컷 있는 행» 수가 0이면 머리글 이름이 예상과 다른 것이니 출력 내용을 Claude에게 보여 주세요.
+- 전문대학포털은 쪽마다 양식을 다시 보내는 방식입니다. `probe`에서 `pageName`이 비어 있으면 출력 내용을 Claude에게 보여 주세요.
+- 새 학년도가 나오면 `scrape-adiga-jeongsi.mjs`의 `SYR`, `PC_YEAR=2027 node scrape-procollege.mjs`처럼 연도만 바꿔 다시 돌립니다.

@@ -1,0 +1,196 @@
+import { useEffect, useMemo, useState } from 'react';
+import { API_BASE } from '../apiBase';
+
+// 🎯 4년제 합격 판정 · 🏫 전문대 찾기 — 정시 가이드(패스파인더 전용) 안의 두 탭.
+// 자료: /api/jeongsi/ipgyeol (requireAdmin) — 어디가 2026 정시(수능위주) 70%컷, 전문대학포털 2026 정시 합격자 평균·최저.
+// 판정은 «작년 컷과 학생 점수의 차이»만 보는 참고용이다. 대학 환산식·가산점·영어·한국사·올해 지원 흐름은 반영하지 않는다.
+
+const box = { background: 'var(--card, #161b22)', border: '1px solid var(--border, #2a3140)', borderRadius: 10, padding: 14, marginBottom: 12 };
+const inp = { background: 'var(--bg2, #0f141b)', color: 'inherit', border: '1px solid var(--border, #2a3140)', borderRadius: 6, padding: '6px 8px' };
+const th = { position: 'sticky', top: 0, background: '#1d2430', padding: '6px 8px', borderBottom: '1px solid #2a3140', textAlign: 'left', whiteSpace: 'nowrap', fontSize: 12 };
+const td = { padding: '5px 8px', borderBottom: '1px solid #222a36', fontSize: 12.5, verticalAlign: 'top', whiteSpace: 'nowrap' };
+const note = { fontSize: 11.5, color: '#8b95a5', marginTop: 8, lineHeight: 1.6 };
+const num = (v) => { const m = String(v ?? '').replace(/,/g, '').match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
+const fmt = (v, d = 1) => (v == null ? '-' : Number.isInteger(v) ? String(v) : v.toFixed(d));
+
+let dataPromise = null;
+function useIpgyeol(onAuthError) {
+  const [state, setState] = useState({ loading: true });
+  useEffect(() => {
+    if (!dataPromise) {
+      dataPromise = fetch(`${API_BASE}/api/jeongsi/ipgyeol`, { headers: { Authorization: `Bearer ${localStorage.getItem('ef_token')}` } })
+        .then(async (r) => {
+          if (r.status === 401) { dataPromise = null; return { auth: true }; }
+          const j = await r.json();
+          if (!j.success) throw new Error(j.message || '입결 자료를 불러오지 못했습니다');
+          return j;
+        })
+        .catch((e) => { dataPromise = null; return { error: e.message }; });
+    }
+    let alive = true;
+    dataPromise.then((j) => { if (!alive) return; if (j.auth) onAuthError?.(); setState({ loading: false, ...j }); });
+    return () => { alive = false; };
+  }, [onAuthError]);
+  return state;
+}
+
+function Missing({ what }) {
+  return (
+    <div style={box}>
+      <b>{what} 자료가 아직 올라가지 않았습니다.</b>
+      <div style={note}>원장님 PC에서 <code>scripts/jeongsi-ipgyeol/README.md</code> 순서대로 수집 → 정리 → 업로드하면 10분 안에 이 화면에 나옵니다.</div>
+    </div>
+  );
+}
+
+// 차이(학생 백분위 평균 − 작년 70%컷) → 구간. 칸 수는 많을수록 여유가 있다는 뜻.
+export const BANDS = [
+  { min: 3, label: '안정', cells: 5, color: '#3fb27f' },
+  { min: 0, label: '적정', cells: 4, color: '#7cc46b' },
+  { min: -3, label: '소신', cells: 3, color: '#d4a640' },
+  { min: -6, label: '상향', cells: 2, color: '#e08a4b' },
+  { min: -Infinity, label: '어려움', cells: 1, color: '#e05b7a' },
+];
+export const bandOf = (diff) => (diff == null ? null : BANDS.find((b) => diff >= b.min));
+const Cells = ({ b }) => (b ? (
+  <span style={{ color: b.color, fontWeight: 700 }}>
+    <span style={{ letterSpacing: 1 }}>{'■'.repeat(b.cells)}{'□'.repeat(5 - b.cells)}</span> {b.label}
+  </span>
+) : <span style={{ color: '#8b95a5' }}>판정 안 됨</span>);
+
+export function UnivPredictTab({ sc, setSc, onAuthError }) {
+  const d = useIpgyeol(onAuthError);
+  const [f, setF] = useState({ group: '', region: '', q: '', band: '', near: '8' });
+  const rows = d.univ?.rows || [];
+  const p = { k: num(sc.kPct), m: num(sc.mPct), t: num(sc.tPct) };
+  const ready = p.k != null && p.m != null && p.t != null;
+  const mine = ready ? Math.round(((p.k + p.m + p.t) / 3) * 100) / 100 : null;
+  const regions = useMemo(() => [...new Set(rows.map((r) => r.region).filter(Boolean))].sort(), [rows]);
+  const list = useMemo(() => {
+    const near = num(f.near);
+    return rows
+      .map((r) => { const diff = mine != null && r.pct70 != null ? Math.round((mine - r.pct70) * 10) / 10 : null; return { ...r, diff, b: bandOf(diff) }; })
+      .filter((r) => (!f.group || r.group === f.group) && (!f.region || r.region === f.region)
+        && (!f.q || `${r.univ} ${r.dept} ${r.type}`.includes(f.q))
+        && (!f.band || r.b?.label === f.band)
+        && (!ready || near == null || (r.diff != null && Math.abs(r.diff) <= near)))
+      .sort((a, b) => (b.pct70 ?? -1) - (a.pct70 ?? -1));
+  }, [rows, mine, f, ready]);
+  if (d.loading) return <div style={box}>입결 자료를 불러오는 중…</div>;
+  if (d.error) return <div style={box}><span style={{ color: '#e05b7a' }}>{d.error}</span></div>;
+  if (!rows.length) return <Missing what="4년제 정시 입결(어디가)" />;
+  const noPct = rows.filter((r) => r.pct70 == null).length;
+  const counts = BANDS.map((b) => [b.label, list.filter((r) => r.b?.label === b.label).length]);
+  return (
+    <>
+      <div style={box}>
+        <b>수능 백분위 넣기</b> <span style={{ fontSize: 12, color: '#8b95a5' }}>— 성적표 백분위, 탐구는 2과목 평균 («대학별 반영 비교» 탭과 같은 값)</span>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8, alignItems: 'flex-end' }}>
+          {[['kPct', '국어 백분위'], ['mPct', '수학 백분위'], ['tPct', '탐구 백분위(평균)']].map(([k, l]) => (
+            <label key={k} style={{ fontSize: 12 }}>{l}<br /><input style={{ ...inp, width: 100 }} value={sc[k] || ''} onChange={(e) => setSc({ ...sc, [k]: e.target.value })} /></label>
+          ))}
+          <div style={{ fontSize: 13, padding: '6px 4px' }}>국수탐 평균 <b style={{ fontSize: 16 }}>{mine == null ? '-' : fmt(mine, 2)}</b></div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+          <select style={inp} value={f.group} onChange={(e) => setF({ ...f, group: e.target.value })}><option value="">모든 군</option>{['가', '나', '다'].map((g) => <option key={g} value={g}>{g}군</option>)}</select>
+          <select style={inp} value={f.region} onChange={(e) => setF({ ...f, region: e.target.value })}><option value="">모든 지역</option>{regions.map((r) => <option key={r}>{r}</option>)}</select>
+          <select style={inp} value={f.band} onChange={(e) => setF({ ...f, band: e.target.value })}><option value="">모든 구간</option>{BANDS.map((b) => <option key={b.label}>{b.label}</option>)}</select>
+          <label style={{ fontSize: 12 }}>내 점수 ± <input style={{ ...inp, width: 50 }} value={f.near} onChange={(e) => setF({ ...f, near: e.target.value })} /> 안쪽만</label>
+          <input style={{ ...inp, width: 200 }} placeholder="대학·학과 찾기" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
+        </div>
+        {ready && <div style={{ fontSize: 12.5, marginTop: 8 }}>{counts.map(([l, c]) => `${l} ${c}`).join(' · ')} <span style={{ color: '#8b95a5' }}>(지금 거른 {list.length}개 학과)</span></div>}
+        <div style={note}>
+          칸은 «학생 국수탐 백분위 평균 − 작년(2026) 정시 70%컷» 차이로만 나눕니다: 안정 +3 이상 · 적정 0~+3 · 소신 −3~0 · 상향 −6~−3 · 어려움 −6 미만.
+          대학 환산식(표준점수·가중치)·가산점·영어·한국사·올해 모집인원 변화는 반영하지 않은 참고용입니다. 원서 전에는 «대학별 반영 비교»와 유웨이 진단을 같이 보세요.
+          백분위 컷을 공개하지 않은 {noPct}개 학과는 판정에서 빠집니다. 출처: {d.univ.source}
+        </div>
+      </div>
+      <div style={box}>
+        <div style={{ overflow: 'auto', maxHeight: 640 }}>
+          <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+            <thead><tr>{['판정', '차이', '대학', '모집단위', '군', '전형', '모집', '경쟁률', '충원', '백분위 50%컷', '백분위 70%컷', '환산 70%컷'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
+            <tbody>{list.slice(0, 500).map((r, i) => (
+              <tr key={i}>
+                <td style={td}>{ready ? <Cells b={r.b} /> : '-'}</td>
+                <td style={td}>{r.diff == null ? '-' : `${r.diff > 0 ? '+' : ''}${fmt(r.diff)}`}</td>
+                <td style={td}>{r.univ}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.dept}</td><td style={td}>{r.group || '-'}</td>
+                <td style={{ ...td, whiteSpace: 'normal' }}>{r.type || '-'}</td><td style={td}>{fmt(r.recruit, 0)}</td><td style={td}>{fmt(r.rate, 2)}</td><td style={td}>{fmt(r.fill, 0)}</td>
+                <td style={td}>{fmt(r.pct50)}</td><td style={{ ...td, fontWeight: 700 }}>{fmt(r.pct70)}</td><td style={td}>{fmt(r.conv70)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          {list.length > 500 && <div style={note}>앞의 500개만 보여 줍니다. 군·지역·검색어로 좁혀 주세요.</div>}
+        </div>
+      </div>
+    </>
+  );
+}
+
+// 전문대: 내 등급이 작년 합격자 평균·최저 안쪽인지
+export function collegeBand(my, r) {
+  if (my == null || r.unit !== '등급') return null;
+  if (r.avg != null && my <= r.avg) return { label: '평균 안', color: '#3fb27f', order: 0 };
+  if (r.min != null && my <= r.min) return { label: '최저 안', color: '#7cc46b', order: 1 };
+  if (r.min != null && my <= r.min + 0.5) return { label: '최저 근처', color: '#d4a640', order: 2 };
+  return { label: '최저 밖', color: '#e05b7a', order: 3 };
+}
+
+export function CollegeTab({ sc, setSc, onAuthError }) {
+  const d = useIpgyeol(onAuthError);
+  const [f, setF] = useState({ region: '', q: '', basis: '', show: 'in', dayNight: '' });
+  const rows = d.college?.rows || [];
+  const mySn = num(sc.cgSn), myHs = num(sc.cgHs);
+  const regions = useMemo(() => [...new Set(rows.map((r) => r.region).filter(Boolean))].sort(), [rows]);
+  const list = useMemo(() => rows
+    .map((r) => { const my = r.basis === '수능' ? mySn : myHs; return { ...r, my, b: collegeBand(my, r) }; })
+    .filter((r) => (!f.region || r.region === f.region) && (!f.basis || r.basis === f.basis) && (!f.dayNight || r.dayNight === f.dayNight)
+      && (!f.q || `${r.univ} ${r.dept}`.includes(f.q))
+      && (f.show === 'all' || (r.b && r.b.order <= (f.show === 'near' ? 2 : 1))))
+    .sort((a, b) => (a.b?.order ?? 9) - (b.b?.order ?? 9) || (b.min ?? 0) - (a.min ?? 0)), [rows, mySn, myHs, f]);
+  if (d.loading) return <div style={box}>입결 자료를 불러오는 중…</div>;
+  if (d.error) return <div style={box}><span style={{ color: '#e05b7a' }}>{d.error}</span></div>;
+  if (!rows.length) return <Missing what="전문대 정시 입결(전문대학포털)" />;
+  const univCount = new Set(list.map((r) => r.univ)).size;
+  return (
+    <>
+      <div style={box}>
+        <b>학생 등급 넣기</b> <span style={{ fontSize: 12, color: '#8b95a5' }}>— 대학이 수능으로 뽑았는지 학생부로 뽑았는지에 따라 맞는 등급과 비교합니다</span>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+          <label style={{ fontSize: 12 }}>수능 평균 등급<br /><input style={{ ...inp, width: 100 }} placeholder="예: 8.5" value={sc.cgSn || ''} onChange={(e) => setSc({ ...sc, cgSn: e.target.value })} /></label>
+          <label style={{ fontSize: 12 }}>학생부 평균 등급<br /><input style={{ ...inp, width: 100 }} placeholder="예: 7.8" value={sc.cgHs || ''} onChange={(e) => setSc({ ...sc, cgHs: e.target.value })} /></label>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+          <select style={inp} value={f.show} onChange={(e) => setF({ ...f, show: e.target.value })}>
+            <option value="in">최저 안쪽만</option><option value="near">최저 +0.5 근처까지</option><option value="all">전부</option>
+          </select>
+          <select style={inp} value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value })}><option value="">수능·학생부 모두</option><option>수능</option><option>학생부</option></select>
+          <select style={inp} value={f.region} onChange={(e) => setF({ ...f, region: e.target.value })}><option value="">모든 지역</option>{regions.map((r) => <option key={r}>{r}</option>)}</select>
+          <select style={inp} value={f.dayNight} onChange={(e) => setF({ ...f, dayNight: e.target.value })}><option value="">주·야간 모두</option><option>주간</option><option>야간</option></select>
+          <input style={{ ...inp, width: 200 }} placeholder="대학·학과 찾기" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
+        </div>
+        <div style={{ fontSize: 12.5, marginTop: 8 }}>{list.length}개 학과 · {univCount}개 대학</div>
+        <div style={note}>
+          «평균 안» = 내 등급이 작년 정시 합격자 평균보다 좋음 · «최저 안» = 합격자 최저 등급 안쪽 · «최저 근처» = 최저보다 0.5등급 이내로 낮음.
+          등급이 아닌 점수로 공개한 학과는 판정하지 않습니다. 수능·학생부 구분과 숫자는 전문대학포털에 대학이 올린 그대로이고,
+          대학마다 반영 영역 수(상위 2~3개 영역 등)가 달라 모집요강으로 꼭 확인하세요. 출처: {d.college.source} (한국전문대학교육협의회 저작물 · 패스파인더 내부 상담용)
+        </div>
+      </div>
+      <div style={box}>
+        <div style={{ overflow: 'auto', maxHeight: 640 }}>
+          <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+            <thead><tr>{['판정', '대학', '지역', '학과', '주/야', '전형', '기준', '모집', '경쟁률', '합격자 평균', '합격자 최저'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
+            <tbody>{list.slice(0, 600).map((r, i) => (
+              <tr key={i}>
+                <td style={td}>{r.b ? <b style={{ color: r.b.color }}>{r.b.label}</b> : <span style={{ color: '#8b95a5' }}>{r.unit === '등급' ? '등급 입력' : r.unit}</span>}</td>
+                <td style={td}>{r.univ}</td><td style={td}>{r.region}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.dept}</td><td style={td}>{r.dayNight}</td>
+                <td style={{ ...td, whiteSpace: 'normal' }}>{r.type}</td><td style={td}>{r.basis}</td><td style={td}>{fmt(r.quota, 0)}</td><td style={td}>{fmt(r.rate, 2)}</td>
+                <td style={td}>{fmt(r.avg)}</td><td style={{ ...td, fontWeight: 700 }}>{fmt(r.min)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          {list.length > 600 && <div style={note}>앞의 600개만 보여 줍니다. 지역·검색어로 좁혀 주세요.</div>}
+        </div>
+      </div>
+    </>
+  );
+}
