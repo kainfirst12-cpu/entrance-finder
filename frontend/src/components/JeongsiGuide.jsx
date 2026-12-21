@@ -289,7 +289,7 @@ export default function JeongsiGuide({ onAuthError }) {
 
       {tab === 'score' && <ScoreTab g={g} sc={sc} setSc={setSc} />}
       {tab === 'reflect' && <ReflectTab g={g} sc={sc} setSc={setSc} />}
-      {tab === 'predict' && <UnivPredictTab sc={sc} setSc={setSc} onAuthError={onAuthError} />}
+      {tab === 'predict' && <UnivPredictTab sc={sc} setSc={setSc} onAuthError={onAuthError} sections={g?.sections} />}
       {tab === 'college' && <CollegeTab sc={sc} setSc={setSc} onAuthError={onAuthError} />}
       {tab === 'plan' && <PlanTab g={g} plan={plan} setPlan={setPlan} />}
 

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { API_BASE } from '../apiBase';
+import { buildChangeIndex } from './jeongsi2027Changes';
 
 // 🎯 4년제 합격 판정 · 🏫 전문대 찾기 — 정시 가이드(패스파인더 전용) 안의 두 탭.
 // 자료: /api/jeongsi/ipgyeol (requireAdmin) — 어디가 2026 정시(수능위주) 70%컷, 전문대학포털 2026 정시 합격자 평균·최저.
@@ -94,9 +95,23 @@ const Cells = ({ b }) => (b ? (
   </span>
 ) : <span style={{ color: '#8b95a5' }}>판정 안 됨</span>);
 
-export function UnivPredictTab({ sc, setSc, onAuthError }) {
+// 2027 변경 표시: 빨강 = 이 학과 모집군이 바뀜, 주황 = 이 대학(또는 학과)에 2027 변경 사항 있음
+const ChangeBadge = ({ ch, open, onClick }) => {
+  if (!ch?.items?.length) return <span style={{ color: '#5b6474' }}>-</span>;
+  const c = ch.move ? '#e05b7a' : '#e08a4b';
+  return (
+    <button type="button" onClick={onClick} title="누르면 2027 변경 내용을 펼칩니다"
+      style={{ background: `${c}22`, color: c, border: `1px solid ${c}`, borderRadius: 10, padding: '1px 8px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+      ⚠ {ch.move ? `군 이동 ${ch.move.from}→${ch.move.to}` : '2027 변경'} {open ? '▴' : '▾'}
+    </button>
+  );
+};
+
+export function UnivPredictTab({ sc, setSc, onAuthError, sections }) {
   const d = useIpgyeol(onAuthError);
-  const [f, setF] = useState({ group: '', region: '', q: '', band: '', near: '8' });
+  const [f, setF] = useState({ group: '', region: '', q: '', band: '', near: '8', chg: '' });
+  const [opened, setOpened] = useState(() => new Set());
+  const changesFor = useMemo(() => (sections?.length ? buildChangeIndex(sections) : null), [sections]);
   const rows = d.univ?.rows || [];
   const p = { k: num(sc.kPct), m: num(sc.mPct), t: num(sc.tPct) };
   const ready = p.k != null && p.m != null && p.t != null;
@@ -106,16 +121,20 @@ export function UnivPredictTab({ sc, setSc, onAuthError }) {
   const base = useMemo(() => {
     const near = num(f.near);
     return rows
-      .map((r) => {
+      .map((r0) => {
+        // 군은 2027 모집군 기준(자료집에 모집군 변경이 실린 학과는 바뀐 군으로), 작년 군은 group2026 에 둔다
+        const ch = changesFor ? changesFor(r0) : null;
+        const r = { ...r0, group2026: r0.group, group: ch?.group2027 || r0.group, ch };
         const practical = isPractical(r);
         const diff = !practical && mine != null && r.pct70 != null ? Math.round((mine - r.pct70) * 10) / 10 : null;
         return { ...r, practical, diff, b: bandOf(diff) };
       })
       .filter((r) => (!f.region || r.region === f.region)
+        && (!f.chg || (f.chg === 'move' ? r.ch?.move : f.chg === 'none' ? !r.ch?.items?.length : r.ch?.items?.length))
         && (!f.q || `${r.univ} ${r.dept} ${r.type}`.includes(f.q))
         && (!ready || near == null || (r.diff != null && Math.abs(r.diff) <= near)))
       .sort((a, b) => (b.pct70 ?? -1) - (a.pct70 ?? -1));
-  }, [rows, mine, f.region, f.q, f.near, ready]);
+  }, [rows, mine, f.region, f.q, f.near, f.chg, ready, changesFor]);
   const list = useMemo(() => base.filter((r) => (!f.group || r.group === f.group) && (!f.band || r.b?.label === f.band)), [base, f.group, f.band]);
   const chance = useMemo(() => {
     const m = new Map();
@@ -142,6 +161,11 @@ export function UnivPredictTab({ sc, setSc, onAuthError }) {
           <select style={inp} value={f.group} onChange={(e) => setF({ ...f, group: e.target.value })}><option value="">모든 군</option>{['가', '나', '다'].map((g) => <option key={g} value={g}>{g}군</option>)}</select>
           <select style={inp} value={f.region} onChange={(e) => setF({ ...f, region: e.target.value })}><option value="">모든 지역</option>{regions.map((r) => <option key={r}>{r}</option>)}</select>
           <select style={inp} value={f.band} onChange={(e) => setF({ ...f, band: e.target.value })}><option value="">모든 구간</option>{BANDS.map((b) => <option key={b.label}>{b.label}</option>)}</select>
+          {changesFor && (
+            <select style={inp} value={f.chg} onChange={(e) => setF({ ...f, chg: e.target.value })}>
+              <option value="">2027 변경 모두</option><option value="any">⚠ 2027 변경 있는 학과만</option><option value="move">⚠ 군 이동 학과만</option><option value="none">변경 표시 없는 학과만</option>
+            </select>
+          )}
           <label style={{ fontSize: 12 }}>내 점수 ± <input style={{ ...inp, width: 50 }} value={f.near} onChange={(e) => setF({ ...f, near: e.target.value })} /> 안쪽만</label>
           <input style={{ ...inp, width: 200 }} placeholder="대학·학과 찾기" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
         </div>
@@ -150,6 +174,9 @@ export function UnivPredictTab({ sc, setSc, onAuthError }) {
           칸은 «학생 국수탐 백분위 평균 − 작년(2026) 정시 70%컷» 차이로만 나눕니다: 안정 +3 이상 · 적정 0~+3 · 소신 −3~0 · 상향 −6~−3 · 어려움 −6 미만.
           대학 환산식(표준점수·가중치)·가산점·영어·한국사·올해 모집인원 변화는 반영하지 않은 참고용입니다. 원서 전에는 «대학별 반영 비교»와 유웨이 진단을 같이 보세요.
           백분위 컷을 공개하지 않은 {noPct}개 학과는 판정에서 빠집니다.
+          {changesFor
+            ? <>«2027» 칸: 유웨이 2027 정시 자료집(«🔁 변경 사항» 탭)에 실린 변경을 붙였습니다. <b style={{ color: '#e05b7a' }}>⚠ 군 이동</b>은 이 학과 모집군이 바뀐 것으로, 군 필터·합격 가능성 표는 <b>2027 모집군</b> 기준입니다. <b style={{ color: '#e08a4b' }}>⚠ 2027 변경</b>은 그 대학(일부는 학과)의 반영 비율·영어 점수·반영 영역·수학/탐구 지정·학생부 반영 등이 바뀐 것으로, 작년 컷과 그대로 비교하기 어렵습니다. 자료집은 주요대 위주라 표시가 없어도 바뀌었을 수 있으니 모집요강을 확인하세요. 올해 신설 학과는 작년 결과가 없어 목록에 없습니다.{' '}</>
+            : null}
           실기/실적위주 전형 {nPractical}개 학과는 실기 점수 비중이 커서 판정하지 않고 «실기 반영»으로만 표시합니다(«내 점수 ±» 칸을 비우면 목록에 보입니다). 출처: {d.univ.source}
         </div>
       </div>
@@ -162,16 +189,36 @@ export function UnivPredictTab({ sc, setSc, onAuthError }) {
       <div style={box}>
         <div style={{ overflow: 'auto', maxHeight: 640 }}>
           <table style={{ borderCollapse: 'collapse', width: '100%' }}>
-            <thead><tr>{['판정', '차이', '대학', '모집단위', '군', '전형', '모집', '경쟁률', '충원', '백분위 50%컷', '백분위 70%컷', '환산 70%컷'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
-            <tbody>{list.slice(0, 500).map((r, i) => (
-              <tr key={i}>
-                <td style={td}>{r.practical ? <span style={{ color: '#8b95a5', fontWeight: 700 }} title="실기 점수 비중이 커서 수능 백분위만으로 판정하지 않습니다">🎨 실기 반영</span> : ready ? <Cells b={r.b} /> : '-'}</td>
-                <td style={td}>{r.diff == null ? '-' : `${r.diff > 0 ? '+' : ''}${fmt(r.diff)}`}</td>
-                <td style={td}>{r.univ}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.dept}</td><td style={td}>{r.group || '-'}</td>
-                <td style={{ ...td, whiteSpace: 'normal' }}>{r.type || '-'}</td><td style={td}>{fmt(r.recruit, 0)}</td><td style={td}>{fmt(r.rate, 2)}</td><td style={td}>{fmt(r.fill, 0)}</td>
-                <td style={td}>{fmt(r.pct50)}</td><td style={{ ...td, fontWeight: 700 }}>{fmt(r.pct70)}</td><td style={td}>{fmt(r.conv70)}</td>
-              </tr>
-            ))}</tbody>
+            <thead><tr>{['판정', '2027', '차이', '대학', '모집단위', '군', '전형', '모집', '경쟁률', '충원', '백분위 50%컷', '백분위 70%컷', '환산 70%컷'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
+            <tbody>{list.slice(0, 500).map((r, i) => {
+              const key = `${r.unvCd}|${r.group2026}|${r.type}|${r.dept}`;
+              const open = opened.has(key);
+              const toggle = () => setOpened((o) => { const n = new Set(o); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+              return (
+                <Fragment key={key + i}>
+                  <tr>
+                    <td style={td}>{r.practical ? <span style={{ color: '#8b95a5', fontWeight: 700 }} title="실기 점수 비중이 커서 수능 백분위만으로 판정하지 않습니다">🎨 실기 반영</span> : ready ? <Cells b={r.b} /> : '-'}</td>
+                    <td style={td}><ChangeBadge ch={r.ch} open={open} onClick={toggle} /></td>
+                    <td style={td}>{r.diff == null ? '-' : `${r.diff > 0 ? '+' : ''}${fmt(r.diff)}`}</td>
+                    <td style={td}>{r.univ}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.dept}</td>
+                    <td style={td}>{r.group || '-'}{r.group2026 && r.group2026 !== r.group && <span style={{ color: '#e05b7a', fontSize: 11 }}> (작년 {r.group2026})</span>}</td>
+                    <td style={{ ...td, whiteSpace: 'normal' }}>{r.type || '-'}</td><td style={td}>{fmt(r.recruit, 0)}</td><td style={td}>{fmt(r.rate, 2)}</td><td style={td}>{fmt(r.fill, 0)}</td>
+                    <td style={td}>{fmt(r.pct50)}</td><td style={{ ...td, fontWeight: 700 }}>{fmt(r.pct70)}</td><td style={td}>{fmt(r.conv70)}</td>
+                  </tr>
+                  {open && (
+                    <tr><td colSpan={13} style={{ ...td, whiteSpace: 'normal', background: '#1a2029' }}>
+                      {r.ch.items.map((it, j) => (
+                        <div key={j} style={{ marginBottom: 8 }}>
+                          <div style={{ fontSize: 11.5, color: it.strong ? '#e05b7a' : '#e08a4b', fontWeight: 700 }}>{it.strong ? '이 학과 · ' : `${r.univ} · `}{it.title.replace(/^\[|\]$/g, '')}</div>
+                          <div style={{ fontSize: 12.5, whiteSpace: 'pre-wrap', lineHeight: 1.55 }}>{it.text}</div>
+                        </div>
+                      ))}
+                      <div style={{ fontSize: 11, color: '#8b95a5' }}>출처: 유웨이 2027학년도 정시 지원전략 자료집(실채점) — 자세한 표는 «🔁 변경 사항» 탭</div>
+                    </td></tr>
+                  )}
+                </Fragment>
+              );
+            })}</tbody>
           </table>
           {list.length > 500 && <div style={note}>앞의 500개만 보여 줍니다. 군·지역·검색어로 좁혀 주세요.</div>}
         </div>
