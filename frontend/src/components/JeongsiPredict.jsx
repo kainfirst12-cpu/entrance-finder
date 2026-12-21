@@ -72,7 +72,7 @@ export function ChanceTable({ title, rowsDef, bands, count, sel, onPick }) {
       <b>{title}</b> <span style={{ fontSize: 12, color: '#8b95a5' }}>— 칸을 누르면 아래 목록이 그 칸의 학과로 걸러집니다(다시 누르면 풀림)</span>
       <div style={{ overflow: 'auto', marginTop: 8 }}>
         <table style={{ borderCollapse: 'collapse', width: '100%' }}>
-          <thead><tr><th style={{ ...sumTh, textAlign: 'left' }}></th>{bands.map((b) => <th key={b.label} style={{ ...sumTh, color: b.color }}>{b.cells ? '■'.repeat(b.cells) + '□'.repeat(5 - b.cells) + ' ' : ''}{b.label}</th>)}<th style={sumTh}>합계</th></tr></thead>
+          <thead><tr><th style={{ ...sumTh, textAlign: 'left' }}></th>{bands.map((b) => <th key={b.label} style={{ ...sumTh, color: b.color }}>{b.cells ? <span style={{ fontSize: 10, letterSpacing: 1 }}>{'■'.repeat(b.cells) + '□'.repeat(5 - b.cells)}<br /></span> : null}{b.label}</th>)}<th style={sumTh}>합계</th></tr></thead>
           <tbody>
             {rowsDef.map((r) => (
               <tr key={r.key}><td style={{ ...sumTd, textAlign: 'left', fontWeight: 700 }}>{r.label}</td>{bands.map((b) => cell(r.key, b))}<td style={{ ...sumTd, color: '#8b95a5' }}>{total(r.key)}</td></tr>
