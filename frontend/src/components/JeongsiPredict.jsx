@@ -85,6 +85,8 @@ export function ChanceTable({ title, rowsDef, bands, count, sel, onPick }) {
   );
 }
 
+// 실기/실적위주 전형은 실기 점수 비중이 커서 수능 백분위 차이로 판정하지 않는다(«실기 반영»으로만 표시)
+export const isPractical = (r) => /실기|실적/.test(`${r.track || ''} ${r.type || ''}`);
 export const bandOf = (diff) => (diff == null ? null : BANDS.find((b) => diff >= b.min));
 const Cells = ({ b }) => (b ? (
   <span style={{ color: b.color, fontWeight: 700 }}>
@@ -104,7 +106,11 @@ export function UnivPredictTab({ sc, setSc, onAuthError }) {
   const base = useMemo(() => {
     const near = num(f.near);
     return rows
-      .map((r) => { const diff = mine != null && r.pct70 != null ? Math.round((mine - r.pct70) * 10) / 10 : null; return { ...r, diff, b: bandOf(diff) }; })
+      .map((r) => {
+        const practical = isPractical(r);
+        const diff = !practical && mine != null && r.pct70 != null ? Math.round((mine - r.pct70) * 10) / 10 : null;
+        return { ...r, practical, diff, b: bandOf(diff) };
+      })
       .filter((r) => (!f.region || r.region === f.region)
         && (!f.q || `${r.univ} ${r.dept} ${r.type}`.includes(f.q))
         && (!ready || near == null || (r.diff != null && Math.abs(r.diff) <= near)))
@@ -119,7 +125,8 @@ export function UnivPredictTab({ sc, setSc, onAuthError }) {
   if (d.loading) return <div style={box}>입결 자료를 불러오는 중…</div>;
   if (d.error) return <div style={box}><span style={{ color: '#e05b7a' }}>{d.error}</span></div>;
   if (!rows.length) return <Missing what="4년제 정시 입결(어디가)" />;
-  const noPct = rows.filter((r) => r.pct70 == null).length;
+  const nPractical = rows.filter(isPractical).length;
+  const noPct = rows.filter((r) => !isPractical(r) && r.pct70 == null).length;
   const counts = BANDS.map((b) => [b.label, list.filter((r) => r.b?.label === b.label).length]);
   return (
     <>
@@ -142,7 +149,8 @@ export function UnivPredictTab({ sc, setSc, onAuthError }) {
         <div style={note}>
           칸은 «학생 국수탐 백분위 평균 − 작년(2026) 정시 70%컷» 차이로만 나눕니다: 안정 +3 이상 · 적정 0~+3 · 소신 −3~0 · 상향 −6~−3 · 어려움 −6 미만.
           대학 환산식(표준점수·가중치)·가산점·영어·한국사·올해 모집인원 변화는 반영하지 않은 참고용입니다. 원서 전에는 «대학별 반영 비교»와 유웨이 진단을 같이 보세요.
-          백분위 컷을 공개하지 않은 {noPct}개 학과는 판정에서 빠집니다. 출처: {d.univ.source}
+          백분위 컷을 공개하지 않은 {noPct}개 학과는 판정에서 빠집니다.
+          실기/실적위주 전형 {nPractical}개 학과는 실기 점수 비중이 커서 판정하지 않고 «실기 반영»으로만 표시합니다(«내 점수 ±» 칸을 비우면 목록에 보입니다). 출처: {d.univ.source}
         </div>
       </div>
       {ready && (
@@ -157,7 +165,7 @@ export function UnivPredictTab({ sc, setSc, onAuthError }) {
             <thead><tr>{['판정', '차이', '대학', '모집단위', '군', '전형', '모집', '경쟁률', '충원', '백분위 50%컷', '백분위 70%컷', '환산 70%컷'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
             <tbody>{list.slice(0, 500).map((r, i) => (
               <tr key={i}>
-                <td style={td}>{ready ? <Cells b={r.b} /> : '-'}</td>
+                <td style={td}>{r.practical ? <span style={{ color: '#8b95a5', fontWeight: 700 }} title="실기 점수 비중이 커서 수능 백분위만으로 판정하지 않습니다">🎨 실기 반영</span> : ready ? <Cells b={r.b} /> : '-'}</td>
                 <td style={td}>{r.diff == null ? '-' : `${r.diff > 0 ? '+' : ''}${fmt(r.diff)}`}</td>
                 <td style={td}>{r.univ}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.dept}</td><td style={td}>{r.group || '-'}</td>
                 <td style={{ ...td, whiteSpace: 'normal' }}>{r.type || '-'}</td><td style={td}>{fmt(r.recruit, 0)}</td><td style={td}>{fmt(r.rate, 2)}</td><td style={td}>{fmt(r.fill, 0)}</td>
