@@ -51,6 +51,40 @@ export const BANDS = [
   { min: -6, label: '상향', cells: 2, color: '#e08a4b' },
   { min: -Infinity, label: '어려움', cells: 1, color: '#e05b7a' },
 ];
+// 합격 가능성 요약표: 줄(군·기준) × 칸(판정 구간) 학과 수. 칸을 누르면 아래 목록이 그 줄·구간으로 걸러지고, 다시 누르면 풀린다.
+const sumTh = { ...th, position: 'static', textAlign: 'center' };
+const sumTd = { padding: '6px 8px', borderBottom: '1px solid #222a36', fontSize: 13, textAlign: 'center', whiteSpace: 'nowrap' };
+export function ChanceTable({ title, rowsDef, bands, count, sel, onPick }) {
+  const total = (rk) => bands.reduce((a, b) => a + count(rk, b.label), 0);
+  const colTotal = (bl) => rowsDef.reduce((a, r) => a + count(r.key, bl), 0);
+  const cell = (rk, b) => {
+    const n = count(rk, b.label);
+    const on = sel.row === rk && sel.band === b.label;
+    return (
+      <td key={b.label} style={{ ...sumTd, cursor: n ? 'pointer' : 'default', background: on ? `${b.color}33` : undefined, outline: on ? `1px solid ${b.color}` : undefined }}
+        onClick={() => n && onPick(on ? { row: '', band: '' } : { row: rk, band: b.label })} title={n ? '누르면 아래 목록을 이 칸으로 거릅니다' : ''}>
+        {n ? <b style={{ color: b.color }}>{n}</b> : <span style={{ color: '#5b6474' }}>0</span>}
+      </td>
+    );
+  };
+  return (
+    <div style={box}>
+      <b>{title}</b> <span style={{ fontSize: 12, color: '#8b95a5' }}>— 칸을 누르면 아래 목록이 그 칸의 학과로 걸러집니다(다시 누르면 풀림)</span>
+      <div style={{ overflow: 'auto', marginTop: 8 }}>
+        <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+          <thead><tr><th style={{ ...sumTh, textAlign: 'left' }}></th>{bands.map((b) => <th key={b.label} style={{ ...sumTh, color: b.color }}>{b.cells ? '■'.repeat(b.cells) + '□'.repeat(5 - b.cells) + ' ' : ''}{b.label}</th>)}<th style={sumTh}>합계</th></tr></thead>
+          <tbody>
+            {rowsDef.map((r) => (
+              <tr key={r.key}><td style={{ ...sumTd, textAlign: 'left', fontWeight: 700 }}>{r.label}</td>{bands.map((b) => cell(r.key, b))}<td style={{ ...sumTd, color: '#8b95a5' }}>{total(r.key)}</td></tr>
+            ))}
+            <tr><td style={{ ...sumTd, textAlign: 'left', color: '#8b95a5' }}>합계</td>{bands.map((b) => <td key={b.label} style={{ ...sumTd, color: '#8b95a5' }}>{colTotal(b.label)}</td>)}<td style={{ ...sumTd, color: '#8b95a5' }}>{rowsDef.reduce((a, r) => a + total(r.key), 0)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export const bandOf = (diff) => (diff == null ? null : BANDS.find((b) => diff >= b.min));
 const Cells = ({ b }) => (b ? (
   <span style={{ color: b.color, fontWeight: 700 }}>
@@ -66,16 +100,22 @@ export function UnivPredictTab({ sc, setSc, onAuthError }) {
   const ready = p.k != null && p.m != null && p.t != null;
   const mine = ready ? Math.round(((p.k + p.m + p.t) / 3) * 100) / 100 : null;
   const regions = useMemo(() => [...new Set(rows.map((r) => r.region).filter(Boolean))].sort(), [rows]);
-  const list = useMemo(() => {
+  // base = 지역·검색어·점수 범위만 거른 목록(요약표가 센다), list = 거기에 군·구간까지 거른 목록
+  const base = useMemo(() => {
     const near = num(f.near);
     return rows
       .map((r) => { const diff = mine != null && r.pct70 != null ? Math.round((mine - r.pct70) * 10) / 10 : null; return { ...r, diff, b: bandOf(diff) }; })
-      .filter((r) => (!f.group || r.group === f.group) && (!f.region || r.region === f.region)
+      .filter((r) => (!f.region || r.region === f.region)
         && (!f.q || `${r.univ} ${r.dept} ${r.type}`.includes(f.q))
-        && (!f.band || r.b?.label === f.band)
         && (!ready || near == null || (r.diff != null && Math.abs(r.diff) <= near)))
       .sort((a, b) => (b.pct70 ?? -1) - (a.pct70 ?? -1));
-  }, [rows, mine, f, ready]);
+  }, [rows, mine, f.region, f.q, f.near, ready]);
+  const list = useMemo(() => base.filter((r) => (!f.group || r.group === f.group) && (!f.band || r.b?.label === f.band)), [base, f.group, f.band]);
+  const chance = useMemo(() => {
+    const m = new Map();
+    for (const r of base) if (r.b) { const k = `${r.group}|${r.b.label}`; m.set(k, (m.get(k) || 0) + 1); }
+    return m;
+  }, [base]);
   if (d.loading) return <div style={box}>입결 자료를 불러오는 중…</div>;
   if (d.error) return <div style={box}><span style={{ color: '#e05b7a' }}>{d.error}</span></div>;
   if (!rows.length) return <Missing what="4년제 정시 입결(어디가)" />;
@@ -105,6 +145,12 @@ export function UnivPredictTab({ sc, setSc, onAuthError }) {
           백분위 컷을 공개하지 않은 {noPct}개 학과는 판정에서 빠집니다. 출처: {d.univ.source}
         </div>
       </div>
+      {ready && (
+        <ChanceTable title={`합격 가능성 표 — 국수탐 평균 ${fmt(mine, 2)} 기준`} bands={BANDS}
+          rowsDef={[{ key: '가', label: '가군' }, { key: '나', label: '나군' }, { key: '다', label: '다군' }]}
+          count={(g, bl) => chance.get(`${g}|${bl}`) || 0}
+          sel={{ row: f.group, band: f.band }} onPick={({ row, band }) => setF({ ...f, group: row, band })} />
+      )}
       <div style={box}>
         <div style={{ overflow: 'auto', maxHeight: 640 }}>
           <table style={{ borderCollapse: 'collapse', width: '100%' }}>
@@ -127,26 +173,38 @@ export function UnivPredictTab({ sc, setSc, onAuthError }) {
 }
 
 // 전문대: 내 등급이 작년 합격자 평균·최저 안쪽인지
+const COLLEGE_BANDS = [
+  { label: '평균 안', color: '#3fb27f', order: 0 },
+  { label: '최저 안', color: '#7cc46b', order: 1 },
+  { label: '최저 근처', color: '#d4a640', order: 2 },
+  { label: '최저 밖', color: '#e05b7a', order: 3 },
+];
 export function collegeBand(my, r) {
   if (my == null || r.unit !== '등급') return null;
-  if (r.avg != null && my <= r.avg) return { label: '평균 안', color: '#3fb27f', order: 0 };
-  if (r.min != null && my <= r.min) return { label: '최저 안', color: '#7cc46b', order: 1 };
-  if (r.min != null && my <= r.min + 0.5) return { label: '최저 근처', color: '#d4a640', order: 2 };
-  return { label: '최저 밖', color: '#e05b7a', order: 3 };
+  if (r.avg != null && my <= r.avg) return COLLEGE_BANDS[0];
+  if (r.min != null && my <= r.min) return COLLEGE_BANDS[1];
+  if (r.min != null && my <= r.min + 0.5) return COLLEGE_BANDS[2];
+  return COLLEGE_BANDS[3];
 }
 
 export function CollegeTab({ sc, setSc, onAuthError }) {
   const d = useIpgyeol(onAuthError);
-  const [f, setF] = useState({ region: '', q: '', basis: '', show: 'in', dayNight: '' });
+  const [f, setF] = useState({ region: '', q: '', basis: '', show: 'in', dayNight: '', band: '' });
   const rows = d.college?.rows || [];
   const mySn = num(sc.cgSn), myHs = num(sc.cgHs);
   const regions = useMemo(() => [...new Set(rows.map((r) => r.region).filter(Boolean))].sort(), [rows]);
-  const list = useMemo(() => rows
+  // base = 지역·주야·검색어만 거른 목록(요약표가 센다), list = 거기에 기준·보기 범위·표에서 고른 구간까지 거른 목록
+  const base = useMemo(() => rows
     .map((r) => { const my = r.basis === '수능' ? mySn : myHs; return { ...r, my, b: collegeBand(my, r) }; })
-    .filter((r) => (!f.region || r.region === f.region) && (!f.basis || r.basis === f.basis) && (!f.dayNight || r.dayNight === f.dayNight)
-      && (!f.q || `${r.univ} ${r.dept}`.includes(f.q))
-      && (f.show === 'all' || (r.b && r.b.order <= (f.show === 'near' ? 2 : 1))))
-    .sort((a, b) => (a.b?.order ?? 9) - (b.b?.order ?? 9) || (b.min ?? 0) - (a.min ?? 0)), [rows, mySn, myHs, f]);
+    .filter((r) => (!f.region || r.region === f.region) && (!f.dayNight || r.dayNight === f.dayNight) && (!f.q || `${r.univ} ${r.dept}`.includes(f.q)))
+    .sort((a, b) => (a.b?.order ?? 9) - (b.b?.order ?? 9) || (b.min ?? 0) - (a.min ?? 0)), [rows, mySn, myHs, f.region, f.dayNight, f.q]);
+  const list = useMemo(() => base.filter((r) => (!f.basis || r.basis === f.basis)
+    && (f.band ? r.b?.label === f.band : (f.show === 'all' || (r.b && r.b.order <= (f.show === 'near' ? 2 : 1))))), [base, f.basis, f.band, f.show]);
+  const chance = useMemo(() => {
+    const m = new Map();
+    for (const r of base) if (r.b) { const k = `${r.basis}|${r.b.label}`; m.set(k, (m.get(k) || 0) + 1); }
+    return m;
+  }, [base]);
   if (d.loading) return <div style={box}>입결 자료를 불러오는 중…</div>;
   if (d.error) return <div style={box}><span style={{ color: '#e05b7a' }}>{d.error}</span></div>;
   if (!rows.length) return <Missing what="전문대 정시 입결(전문대학포털)" />;
@@ -160,21 +218,27 @@ export function CollegeTab({ sc, setSc, onAuthError }) {
           <label style={{ fontSize: 12 }}>학생부 평균 등급<br /><input style={{ ...inp, width: 100 }} placeholder="예: 7.8" value={sc.cgHs || ''} onChange={(e) => setSc({ ...sc, cgHs: e.target.value })} /></label>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-          <select style={inp} value={f.show} onChange={(e) => setF({ ...f, show: e.target.value })}>
+          <select style={inp} value={f.show} onChange={(e) => setF({ ...f, show: e.target.value, band: '' })}>
             <option value="in">최저 안쪽만</option><option value="near">최저 +0.5 근처까지</option><option value="all">전부</option>
           </select>
-          <select style={inp} value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value })}><option value="">수능·학생부 모두</option><option>수능</option><option>학생부</option></select>
+          <select style={inp} value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value, band: '' })}><option value="">수능·학생부 모두</option><option>수능</option><option>학생부</option></select>
           <select style={inp} value={f.region} onChange={(e) => setF({ ...f, region: e.target.value })}><option value="">모든 지역</option>{regions.map((r) => <option key={r}>{r}</option>)}</select>
           <select style={inp} value={f.dayNight} onChange={(e) => setF({ ...f, dayNight: e.target.value })}><option value="">주·야간 모두</option><option>주간</option><option>야간</option></select>
           <input style={{ ...inp, width: 200 }} placeholder="대학·학과 찾기" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
         </div>
-        <div style={{ fontSize: 12.5, marginTop: 8 }}>{list.length}개 학과 · {univCount}개 대학</div>
+        <div style={{ fontSize: 12.5, marginTop: 8 }}>{list.length}개 학과 · {univCount}개 대학{f.band && <span style={{ color: '#8b95a5' }}> (표에서 고른 «{f.basis} {f.band}»만)</span>}</div>
         <div style={note}>
           «평균 안» = 내 등급이 작년 정시 합격자 평균보다 좋음 · «최저 안» = 합격자 최저 등급 안쪽 · «최저 근처» = 최저보다 0.5등급 이내로 낮음.
           등급이 아닌 점수로 공개한 학과는 판정하지 않습니다. 수능·학생부 구분과 숫자는 전문대학포털에 대학이 올린 그대로이고,
           대학마다 반영 영역 수(상위 2~3개 영역 등)가 달라 모집요강으로 꼭 확인하세요. 출처: {d.college.source} (한국전문대학교육협의회 저작물 · 패스파인더 내부 상담용)
         </div>
       </div>
+      {(mySn != null || myHs != null) && (
+        <ChanceTable title="합격 가능성 표 — 작년 정시 합격자 등급과 비교" bands={COLLEGE_BANDS}
+          rowsDef={[mySn != null && { key: '수능', label: `수능 기준 (내 ${fmt(mySn)}등급)` }, myHs != null && { key: '학생부', label: `학생부 기준 (내 ${fmt(myHs)}등급)` }].filter(Boolean)}
+          count={(k, bl) => chance.get(`${k}|${bl}`) || 0}
+          sel={{ row: f.band ? f.basis : '', band: f.band }} onPick={({ row, band }) => setF({ ...f, basis: row, band })} />
+      )}
       <div style={box}>
         <div style={{ overflow: 'auto', maxHeight: 640 }}>
           <table style={{ borderCollapse: 'collapse', width: '100%' }}>
