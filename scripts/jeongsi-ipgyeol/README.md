@@ -16,6 +16,8 @@ node scrape-adiga-jeongsi.mjs probe     # 처음 한 번: 정시 표가 나오�
 node scrape-adiga-jeongsi.mjs           # 218개 대학 × 전형 코드 05·03·06, 모든 쪽 → out/adiga-jeongsi-raw/ (약 1시간 반, 끊기면 다시 실행하면 이어받기)
 node scrape-procollege.mjs probe        # 처음 한 번: 검색 양식 칸 이름·쪽 넘김 확인
 node scrape-procollege.mjs              # → out/procollege-2026.json (정시·추가모집 행만)
+node scrape-procollege-method.mjs 2026  # 전문대 전형방법(정시) — 작년
+node scrape-procollege-method.mjs 2027  # 전문대 전형방법(정시) — 올해 → 학과별 «⚠ 2027 변경»(반영비율·모집인원·학과 이름·모집 없음)
 node build-jeongsi-ipgyeol.mjs          # → backend/data/jeongsi-ipgyeol/data.json, 머리글 종류·행 수 출력
 cd ../../backend && node scripts/jeongsi-ipgyeol-upload.mjs   # 운영 DB에 올림(10분 안에 화면 반영)
 ```

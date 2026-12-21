@@ -80,12 +80,78 @@ export function normalizeCollegeRow(c) {
   return { region, univ, period, dept, quota: num(quota), dayNight, type: type2 && type2 !== type1 ? `${type1}(${type2})` : type1,
     basis: sn ? "수능" : "학생부", unit, rate: num(rate), avg, min };
 }
+// 전문대 2027 변경: 전문대학포털 «대학별 전형방법» 2026·2027 정시를 학과·전형별로 비교(scrape-procollege-method.mjs)
+//   반영비율이 바뀜 / 정시 모집인원이 바뀜 / 2027 정시에 이 학과·전형 모집이 없음 → 행마다 chg2027 [{ title, text, strong }]
+const sq = (s) => String(s ?? "").replace(/[\s・·]/g, "");
+const RATIO = [["record", "학생부"], ["exam", "수능"], ["interview", "면접"], ["practical", "실기"], ["doc", "서류"], ["etc", "기타"]];
+const ratioText = (m) => RATIO.filter(([k]) => num(m[k])).map(([k, l]) => `${l} ${num(m[k])}`).join(" + ") || "반영비율 없음";
+// 결과의 전형(«일반전형», «특별전형(대학자체)») ↔ 전형방법의 전형명칭(«일반전형», «대학자체기준», «고른 기회1»)
+const typeKey = (type) => { const m = String(type).match(/\(([^)]*)\)/); return sq(m ? m[1] : type); };
+const sameType = (resultType, m) => m.kind !== "특별전형(정원외)" && sq(m.name).includes(typeKey(resultType));
+// 학과 이름 줄기: 괄호·끝의 과/학과/계열/학부/전공을 뗀다(«물리치료과» = «물리치료학과», «의료미용과(…전공)» = «의료미용과»)
+const deptKey = (d) => sq(d).replace(/\(.*?\)/g, "").replace(/(학과|과|계열|학부|전공)$/, "");
+function loadMethods(year) {
+  const f = path.join(OUT, `procollege-method-${year}.json`);
+  if (!existsSync(f)) return null;
+  const exact = new Map(), loose = new Map(), univs = new Set();
+  const add = (idx, k, m) => { if (!idx.has(k)) idx.set(k, []); idx.get(k).push(m); };
+  for (const m of JSON.parse(readFileSync(f, "utf8")).rows) {
+    add(exact, `${m.univ}|${sq(m.dept)}`, m);
+    add(loose, `${m.univ}|${deptKey(m.dept)}`, m);
+    univs.add(m.univ);
+  }
+  // 같은 이름이 있으면 그것, 없으면 이름 줄기가 같은 학과(이름 변경)
+  const find = (univ, dept) => {
+    const e = exact.get(`${univ}|${sq(dept)}`);
+    if (e) return { rows: e, renamed: false };
+    const l = loose.get(`${univ}|${deptKey(dept)}`) || [];
+    return { rows: l, renamed: l.length > 0 };
+  };
+  return { find, univs };
+}
+function collegeChanges(r, m26, m27) {
+  const a = m26.find(r.univ, r.dept).rows.filter((m) => sameType(r.type, m));
+  if (!a.length) return []; // 작년 전형방법에 없으면 비교하지 않는다
+  const f27 = m27.find(r.univ, r.dept);
+  const b = f27.rows.filter((m) => sameType(r.type, m));
+  const out = [];
+  if (!m27.univs.has(r.univ)) return [{ title: "2027 정시 모집", strong: true, text: "2027 정시모집 전형방법 목록에 이 대학이 없습니다 — 대학 이름 변경·통폐합·정시 미모집 여부를 확인하세요." }];
+  if (!b.length) {
+    const others = [...new Set(f27.rows.map((m) => m.name))];
+    return [{ title: "2027 정시 모집", strong: true, text: others.length
+      ? `2027 정시에서는 이 전형(${r.type})으로 뽑지 않고 ${others.join(", ")}(으)로만 모집합니다${f27.renamed ? ` (학과 이름: ${[...new Set(f27.rows.map((m) => m.dept))].join(", ")})` : ""}.`
+      : `2027 정시모집 전형방법에 이 학과가 없습니다 — 모집 중단·학과 개편일 수 있으니 모집요강을 확인하세요.` }];
+  }
+  if (f27.renamed) out.push({ title: "학과 이름 변경", strong: false, text: `${r.dept} → ${[...new Set(b.map((m) => m.dept))].join(", ")}` });
+  const ra = [...new Set(a.map(ratioText))].join(" / "), rb = [...new Set(b.map(ratioText))].join(" / ");
+  if (ra !== rb) {
+    const basisKey = r.basis === "수능" ? "exam" : "record";
+    const sum = (xs) => xs.reduce((t, m) => t + (num(m[basisKey]) || 0), 0) / xs.length;
+    out.push({ title: "전형요소별 반영비율 변경", strong: sum(a) !== sum(b), text: `2026: ${ra}\n2027: ${rb}` });
+  }
+  const seat = (xs) => xs.reduce((t, m) => t + (num(r.dayNight === "야간" ? m.night : m.day) || 0), 0);
+  const qa = seat(a), qb = seat(b);
+  if (qa !== qb) out.push({ title: "정시 모집인원 변경", strong: false, text: `${r.dayNight || "주간"} ${qa}명 → ${qb}명 (${r.type}, 2027 전형방법 기준 · 수시 이월 인원은 빠짐)` });
+  return out;
+}
+
 function buildCollege() {
   const f = readdirSync(OUT).filter((x) => /^procollege-\d+\.json$/.test(x)).sort().pop();
   if (!f) { console.warn("전문대 원본 없음 — scrape-procollege.mjs 먼저"); return null; }
   const raw = JSON.parse(readFileSync(path.join(OUT, f), "utf8"));
   const rows = raw.rows.map(normalizeCollegeRow).filter((r) => r.avg != null || r.min != null);
   console.log(`전문대: ${rows.length}행 · 대학 ${new Set(rows.map((r) => r.univ)).size}곳 · 등급 단위 ${rows.filter((r) => r.unit === "등급").length}행`);
+  const m26 = loadMethods(Number(raw.year)), m27 = loadMethods(Number(raw.year) + 1);
+  if (m26 && m27) {
+    let compared = 0;
+    for (const r of rows) {
+      if (m26.find(r.univ, r.dept).rows.some((m) => sameType(r.type, m))) compared++;
+      const c = collegeChanges(r, m26, m27);
+      if (c.length) r.chg2027 = c;
+    }
+    const n = (t) => rows.filter((r) => r.chg2027?.some((c) => c.title === t)).length;
+    console.log(`  ${Number(raw.year) + 1} 변경: 비교한 행 ${compared} · 반영비율 ${n("전형요소별 반영비율 변경")} · 모집인원 ${n("정시 모집인원 변경")} · 학과 이름 ${n("학과 이름 변경")} · 정시 모집 없음/다른 전형만 ${n("2027 정시 모집")}`);
+  } else console.warn(`  전형방법 비교 자료 없음 — scrape-procollege-method.mjs ${raw.year}·${Number(raw.year) + 1} 먼저`);
   return { source: raw.source + ` — ${raw.year}학년도 정시`, year: Number(raw.year), rows };
 }
 

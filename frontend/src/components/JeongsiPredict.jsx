@@ -96,9 +96,21 @@ const Cells = ({ b }) => (b ? (
 ) : <span style={{ color: '#8b95a5' }}>판정 안 됨</span>);
 
 // 2027 변경 표시: 빨강 = 이 학과 모집군이 바뀜, 주황 = 이 대학(또는 학과)에 2027 변경 사항 있음
+// 2027 변경 펼친 내용(4년제·전문대 공용)
+const ChangeDetail = ({ items, who, source }) => (
+  <div style={{ position: 'sticky', left: 8, maxWidth: 'min(860px, calc(100vw - 380px))' }}>
+    {items.map((it, j) => (
+      <div key={j} style={{ marginBottom: 8 }}>
+        <div style={{ fontSize: 11.5, color: it.strong ? '#e05b7a' : '#e08a4b', fontWeight: 700 }}>{it.strong ? '이 학과 · ' : `${who} · `}{it.title.replace(/^\[|\]$/g, '')}</div>
+        <div style={{ fontSize: 12.5, whiteSpace: 'pre-wrap', lineHeight: 1.55 }}>{it.text}</div>
+      </div>
+    ))}
+    <div style={{ fontSize: 11, color: '#8b95a5' }}>{source}</div>
+  </div>
+);
 const ChangeBadge = ({ ch, open, onClick }) => {
   if (!ch?.items?.length) return <span style={{ color: '#5b6474' }}>-</span>;
-  const c = ch.move ? '#e05b7a' : '#e08a4b';
+  const c = ch.move || ch.strong ? '#e05b7a' : '#e08a4b';
   return (
     <button type="button" onClick={onClick} title="누르면 2027 변경 내용을 펼칩니다"
       style={{ background: `${c}22`, color: c, border: `1px solid ${c}`, borderRadius: 10, padding: '1px 8px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>
@@ -208,15 +220,7 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections }) {
                   {open && (
                     <tr><td colSpan={13} style={{ ...td, whiteSpace: 'normal', background: '#1a2029' }}>
                       {/* 목록 표가 옆으로 넓어도 펼친 글은 보이는 폭 안에서 줄바꿈되도록 왼쪽에 붙여 둔다 */}
-                      <div style={{ position: 'sticky', left: 8, maxWidth: 'min(860px, calc(100vw - 380px))' }}>
-                      {r.ch.items.map((it, j) => (
-                        <div key={j} style={{ marginBottom: 8 }}>
-                          <div style={{ fontSize: 11.5, color: it.strong ? '#e05b7a' : '#e08a4b', fontWeight: 700 }}>{it.strong ? '이 학과 · ' : `${r.univ} · `}{it.title.replace(/^\[|\]$/g, '')}</div>
-                          <div style={{ fontSize: 12.5, whiteSpace: 'pre-wrap', lineHeight: 1.55 }}>{it.text}</div>
-                        </div>
-                      ))}
-                      <div style={{ fontSize: 11, color: '#8b95a5' }}>출처: 유웨이 2027학년도 정시 지원전략 자료집(실채점) — 자세한 표는 «🔁 변경 사항» 탭</div>
-                      </div>
+                      <ChangeDetail items={r.ch.items} who={r.univ} source="출처: 유웨이 2027학년도 정시 지원전략 자료집(실채점) — 자세한 표는 «🔁 변경 사항» 탭" />
                     </td></tr>
                   )}
                 </Fragment>
@@ -247,15 +251,21 @@ export function collegeBand(my, r) {
 
 export function CollegeTab({ sc, setSc, onAuthError }) {
   const d = useIpgyeol(onAuthError);
-  const [f, setF] = useState({ region: '', q: '', basis: '', show: 'in', dayNight: '', band: '' });
+  const [f, setF] = useState({ region: '', q: '', basis: '', show: 'in', dayNight: '', band: '', chg: '' });
+  const [opened, setOpened] = useState(() => new Set());
   const rows = d.college?.rows || [];
   const mySn = num(sc.cgSn), myHs = num(sc.cgHs);
   const regions = useMemo(() => [...new Set(rows.map((r) => r.region).filter(Boolean))].sort(), [rows]);
   // base = 지역·주야·검색어만 거른 목록(요약표가 센다), list = 거기에 기준·보기 범위·표에서 고른 구간까지 거른 목록
   const base = useMemo(() => rows
-    .map((r) => { const my = r.basis === '수능' ? mySn : myHs; return { ...r, my, b: collegeBand(my, r) }; })
-    .filter((r) => (!f.region || r.region === f.region) && (!f.dayNight || r.dayNight === f.dayNight) && (!f.q || `${r.univ} ${r.dept}`.includes(f.q)))
-    .sort((a, b) => (a.b?.order ?? 9) - (b.b?.order ?? 9) || (b.min ?? 0) - (a.min ?? 0)), [rows, mySn, myHs, f.region, f.dayNight, f.q]);
+    .map((r) => {
+      const my = r.basis === '수능' ? mySn : myHs;
+      const ch = r.chg2027?.length ? { items: r.chg2027, strong: r.chg2027.some((c) => c.strong) } : null;
+      return { ...r, my, b: collegeBand(my, r), ch };
+    })
+    .filter((r) => (!f.region || r.region === f.region) && (!f.dayNight || r.dayNight === f.dayNight) && (!f.q || `${r.univ} ${r.dept}`.includes(f.q))
+      && (!f.chg || (f.chg === 'strong' ? r.ch?.strong : f.chg === 'none' ? !r.ch : r.ch)))
+    .sort((a, b) => (a.b?.order ?? 9) - (b.b?.order ?? 9) || (b.min ?? 0) - (a.min ?? 0)), [rows, mySn, myHs, f.region, f.dayNight, f.q, f.chg]);
   const list = useMemo(() => base.filter((r) => (!f.basis || r.basis === f.basis)
     && (f.band ? r.b?.label === f.band : (f.show === 'all' || (r.b && r.b.order <= (f.show === 'near' ? 2 : 1))))), [base, f.basis, f.band, f.show]);
   const chance = useMemo(() => {
@@ -267,6 +277,7 @@ export function CollegeTab({ sc, setSc, onAuthError }) {
   if (d.error) return <div style={box}><span style={{ color: '#e05b7a' }}>{d.error}</span></div>;
   if (!rows.length) return <Missing what="전문대 정시 입결(전문대학포털)" />;
   const univCount = new Set(list.map((r) => r.univ)).size;
+  const hasChg = rows.some((r) => r.chg2027?.length);
   return (
     <>
       <div style={box}>
@@ -282,13 +293,19 @@ export function CollegeTab({ sc, setSc, onAuthError }) {
           <select style={inp} value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value, band: '' })}><option value="">수능·학생부 모두</option><option>수능</option><option>학생부</option></select>
           <select style={inp} value={f.region} onChange={(e) => setF({ ...f, region: e.target.value })}><option value="">모든 지역</option>{regions.map((r) => <option key={r}>{r}</option>)}</select>
           <select style={inp} value={f.dayNight} onChange={(e) => setF({ ...f, dayNight: e.target.value })}><option value="">주·야간 모두</option><option>주간</option><option>야간</option></select>
+          {hasChg && (
+            <select style={inp} value={f.chg} onChange={(e) => setF({ ...f, chg: e.target.value })}>
+              <option value="">2027 변경 모두</option><option value="any">⚠ 2027 변경 있는 학과만</option><option value="strong">⚠ 반영 방법·모집 자체가 바뀐 학과만</option><option value="none">변경 표시 없는 학과만</option>
+            </select>
+          )}
           <input style={{ ...inp, width: 200 }} placeholder="대학·학과 찾기" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
         </div>
         <div style={{ fontSize: 12.5, marginTop: 8 }}>{list.length}개 학과 · {univCount}개 대학{f.band && <span style={{ color: '#8b95a5' }}> (표에서 고른 «{f.basis} {f.band}»만)</span>}</div>
         <div style={note}>
           «평균 안» = 내 등급이 작년 정시 합격자 평균보다 좋음 · «최저 안» = 합격자 최저 등급 안쪽 · «최저 근처» = 최저보다 0.5등급 이내로 낮음.
           등급이 아닌 점수로 공개한 학과는 판정하지 않습니다. 수능·학생부 구분과 숫자는 전문대학포털에 대학이 올린 그대로이고,
-          대학마다 반영 영역 수(상위 2~3개 영역 등)가 달라 모집요강으로 꼭 확인하세요. 출처: {d.college.source} (한국전문대학교육협의회 저작물 · 패스파인더 내부 상담용)
+          대학마다 반영 영역 수(상위 2~3개 영역 등)가 달라 모집요강으로 꼭 확인하세요.
+          {hasChg && <> «2027» 칸: 전문대학포털 «대학별 전형방법»의 2026·2027 정시를 학과·전형별로 비교했습니다. <b style={{ color: '#e05b7a' }}>빨강</b>은 이 학과의 반영비율(학생부·수능 비중)이 바뀌었거나 올해 이 전형으로 정시 모집을 하지 않는 경우로, 작년 등급과 그대로 비교하면 안 됩니다. <b style={{ color: '#e08a4b' }}>주황</b>은 정시 모집인원·학과 이름 변경입니다. 수시 이월 인원은 들어 있지 않습니다.</>} 출처: {d.college.source} (한국전문대학교육협의회 저작물 · 패스파인더 내부 상담용)
         </div>
       </div>
       {(mySn != null || myHs != null) && (
@@ -300,15 +317,28 @@ export function CollegeTab({ sc, setSc, onAuthError }) {
       <div style={box}>
         <div style={{ overflow: 'auto', maxHeight: 640 }}>
           <table style={{ borderCollapse: 'collapse', width: '100%' }}>
-            <thead><tr>{['판정', '대학', '지역', '학과', '주/야', '전형', '기준', '모집', '경쟁률', '합격자 평균', '합격자 최저'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
-            <tbody>{list.slice(0, 600).map((r, i) => (
-              <tr key={i}>
-                <td style={td}>{r.b ? <b style={{ color: r.b.color }}>{r.b.label}</b> : <span style={{ color: '#8b95a5' }}>{r.unit === '등급' ? '등급 입력' : r.unit}</span>}</td>
-                <td style={td}>{r.univ}</td><td style={td}>{r.region}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.dept}</td><td style={td}>{r.dayNight}</td>
-                <td style={{ ...td, whiteSpace: 'normal' }}>{r.type}</td><td style={td}>{r.basis}</td><td style={td}>{fmt(r.quota, 0)}</td><td style={td}>{fmt(r.rate, 2)}</td>
-                <td style={td}>{fmt(r.avg)}</td><td style={{ ...td, fontWeight: 700 }}>{fmt(r.min)}</td>
-              </tr>
-            ))}</tbody>
+            <thead><tr>{['판정', '2027', '대학', '지역', '학과', '주/야', '전형', '기준', '모집', '경쟁률', '합격자 평균', '합격자 최저'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
+            <tbody>{list.slice(0, 600).map((r, i) => {
+              const key = `${r.univ}|${r.dept}|${r.type}|${r.dayNight}|${i}`;
+              const open = opened.has(key);
+              const toggle = () => setOpened((o) => { const n = new Set(o); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+              return (
+                <Fragment key={key}>
+                  <tr>
+                    <td style={td}>{r.b ? <b style={{ color: r.b.color }}>{r.b.label}</b> : <span style={{ color: '#8b95a5' }}>{r.unit === '등급' ? '등급 입력' : r.unit}</span>}</td>
+                    <td style={td}><ChangeBadge ch={r.ch} open={open} onClick={toggle} /></td>
+                    <td style={td}>{r.univ}</td><td style={td}>{r.region}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.dept}</td><td style={td}>{r.dayNight}</td>
+                    <td style={{ ...td, whiteSpace: 'normal' }}>{r.type}</td><td style={td}>{r.basis}</td><td style={td}>{fmt(r.quota, 0)}</td><td style={td}>{fmt(r.rate, 2)}</td>
+                    <td style={td}>{fmt(r.avg)}</td><td style={{ ...td, fontWeight: 700 }}>{fmt(r.min)}</td>
+                  </tr>
+                  {open && (
+                    <tr><td colSpan={12} style={{ ...td, whiteSpace: 'normal', background: '#1a2029' }}>
+                      <ChangeDetail items={r.ch.items} who={r.univ} source="출처: 전문대학포털(한국전문대학교육협의회) procollege.kr 대학별 전형방법 2026·2027학년도 정시모집 비교" />
+                    </td></tr>
+                  )}
+                </Fragment>
+              );
+            })}</tbody>
           </table>
           {list.length > 600 && <div style={note}>앞의 600개만 보여 줍니다. 지역·검색어로 좁혀 주세요.</div>}
         </div>
