@@ -4,7 +4,7 @@ import { mdPreview } from '../mdPreview';
 import { useJeongsiPicks, PicksPanel, firstChoice, bandRank, BAND_COLOR } from './JeongsiPicks';
 import StudentPicker from './StudentPicker';
 import { ScoreTab, engHisGrades } from './JeongsiScore';
-import { UnivPredictTab, CollegeTab } from './JeongsiPredict';
+import { UnivPredictTab, CollegeTab, useRescorePicks } from './JeongsiPredict';
 import JeongsiStudentBar from './JeongsiStudentBar';
 
 // 🎯 정시 가이드 — 패스파인더(관리자 로그인) 전용. 서버 /api/jeongsi/guide 도 requireAdmin.
@@ -402,6 +402,7 @@ export default function JeongsiGuide({ onAuthError }) {
   useEffect(() => { try { localStorage.setItem(PLAN_KEY, JSON.stringify({ sc, plan, student, exam })); } catch { /* 저장소 막힘 */ } }, [sc, plan, student, exam]);
   // 📌 학생별 정시 지원 후보(판정·전문대 표에서 ☆로 담음) — 두 탭과 조합 탭이 같은 목록을 본다
   const picks = useJeongsiPicks(student, exam);
+  useRescorePicks({ picks, sc, sections: g?.sections, student, onAuthError });
 
   useEffect(() => {
     fetch(`${API_BASE}/api/jeongsi/guide`, { headers: { Authorization: `Bearer ${localStorage.getItem('ef_token')}` } })

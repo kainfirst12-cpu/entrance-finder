@@ -1,9 +1,9 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from '../apiBase';
 import { buildChangeIndex } from './jeongsi2027Changes';
 import { reflectWeights } from './JeongsiGuide';
 import { locate, engHisGrades } from './JeongsiScore';
-import { FIELDS, inField, matchQ, UnivChips, pickKey } from './JeongsiPicks';
+import { FIELDS, inField, matchQ, UnivChips, pickKey, pickFromRow } from './JeongsiPicks';
 import { estType, isBranch, isEdu, REGION_GROUPS, inRegionGroup, buildUwayLookup, analyzeRow, analyzeCollegeRow } from './jeongsiAnalysis';
 
 // 🎯 4년제 합격 판정 · 🏫 전문대 찾기 — 정시 가이드(패스파인더 전용) 안의 두 탭.
@@ -37,6 +37,76 @@ function useIpgyeol(onAuthError) {
     return () => { alive = false; };
   }, [onAuthError]);
   return state;
+}
+
+// ── 판정 계산 한 벌 — 판정 표와 «담은 후보 다시 계산»이 같이 쓴다 ──
+// 4년제: 군은 2027 모집군 기준(자료집 군 이동 반영), 작년 군은 group2026. «왜?»(an)는 따로(표는 거른 뒤에만 계산)
+export function makeUnivScorer(sc, sections) {
+  const changesFor = sections?.length ? buildChangeIndex(sections) : null;
+  const lookup = sections?.length ? buildUwayLookup(sections, reflectWeights) : null;
+  const p = { k: num(sc.kPct), m: num(sc.mPct), t: num(sc.tPct) };
+  const { eng, his } = engHisGrades(sc, sections);
+  const scE = { ...sc, ...(eng ? { eng: String(eng) } : {}), ...(his ? { hisGrade: String(his) } : {}) };
+  const ready = p.k != null && p.m != null && p.t != null;
+  const mine = ready ? Math.round(((p.k + p.m + p.t) / 3) * 100) / 100 : null;
+  const base = (r0) => {
+    const ch = changesFor ? changesFor(r0) : null;
+    const r = { ...r0, group2026: r0.group, group: ch?.group2027 || r0.group, ch };
+    const practical = isPractical(r);
+    const diff = !practical && mine != null && r.pct70 != null ? Math.round((mine - r.pct70) * 10) / 10 : null;
+    return { ...r, practical, diff, b: bandOf(diff), est: estType(r) };
+  };
+  const analyze = (x) => (ready && !x.practical ? { ...x, an: analyzeRow(x, scE, mine, lookup) } : x);
+  return { ready, mine, scE, base, analyze, full: (r0) => analyze(base(r0)), hasChanges: !!changesFor };
+}
+export function makeCollegeScorer(sc, sections) {
+  const auto = collegeSuneungGrades(sc, sections);
+  const autoSn = auto.top2 ?? auto.all;
+  const mySn = num(sc.cgSn) ?? autoSn, myHs = num(sc.cgHs);
+  const full = (r) => {
+    const my = r.basis === '수능' ? mySn : myHs;
+    const ch = r.chg2027?.length ? { items: r.chg2027, strong: r.chg2027.some((c) => c.strong) } : null;
+    const x = { ...r, my, b: collegeBand(my, r), ch, est: estType(r) };
+    return { ...x, an: analyzeCollegeRow(x, mySn, myHs) };
+  };
+  return { auto, autoSn, mySn, myHs, full };
+}
+
+// 성적이 바뀌면 담은 후보의 판정·«왜?»를 지금 성적으로 다시 계산해 저장한다(메모·담은 때는 그대로).
+// 학생을 바꾸는 동안에는 화면에 앞 학생 점수가 잠깐 남아 있으므로, 그 학생의 점수가 들어온 뒤에만 계산한다.
+const SAME_KEYS = ['band', 'diff', 'cut', 'summary', 'pros', 'cons', 'notes', 'my', 'chg', 'group', 'est'];
+export function useRescorePicks({ picks, sc, sections, student, onAuthError }) {
+  const d = useIpgyeol(onAuthError);
+  const scOwner = useRef(student?.id ?? null);
+  const prevSc = useRef(sc);
+  if (prevSc.current !== sc) { prevSc.current = sc; scOwner.current = student?.id ?? null; }
+  const sid = student?.id ?? null;
+  const items = picks?.items || [];
+  const loaded = !!picks?.loaded;
+  const rowsU = d.univ?.rows, rowsC = d.college?.rows;
+  useEffect(() => {
+    // 자료집(sections)이 있어야 2027 모집군·«왜?»가 표와 같게 나온다
+    if (!sid || !loaded || !items.length || !sections?.length || scOwner.current !== sid || (!rowsU && !rowsC)) return;
+    const t = setTimeout(() => {
+      const U = makeUnivScorer(sc, sections), C = makeCollegeScorer(sc, sections);
+      const want = new Set(items.map((x) => x.key));
+      const found = new Map();
+      if (U.ready && rowsU) for (const r0 of rowsU) { const x = U.base(r0); const k = pickKey(x, 'univ'); if (want.has(k)) found.set(k, U.analyze(x)); }
+      if (rowsC) for (const r of rowsC) { const k = pickKey(r, 'college'); if (want.has(k)) found.set(k, C.full(r)); }
+      let changed = 0;
+      const next = items.map((x) => {
+        const r = found.get(x.key);
+        if (!r) return x; // 4년제인데 백분위가 아직 없거나, 자료에서 사라진 학과 → 그대로
+        if (x.kind === 'college' && r.my == null) return x;
+        const fresh = pickFromRow(r, x.kind);
+        const upd = { ...x, ...Object.fromEntries(SAME_KEYS.map((k) => [k, fresh[k]])) };
+        if (SAME_KEYS.some((k) => JSON.stringify(upd[k]) !== JSON.stringify(x[k]))) { changed++; return { ...upd, rescoredAt: new Date().toISOString().slice(0, 16) }; }
+        return x;
+      });
+      if (changed) picks.replaceItems(next, changed);
+    }, 600);
+    return () => clearTimeout(t);
+  }, [sc, sections, sid, loaded, items, rowsU, rowsC]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 function Missing({ what }) {
@@ -202,31 +272,17 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
   const [f, setF] = useState({ group: '', region: '', q: '', band: '', near: '8', chg: '', est: '', kind: '', rg: '', lean: '', univs: [], field: '', mine: false });
   const [opened, setOpened] = useState(() => new Set());
   const [whyOpen, setWhyOpen] = useState(() => new Set());
-  const changesFor = useMemo(() => (sections?.length ? buildChangeIndex(sections) : null), [sections]);
-  const lookup = useMemo(() => (sections?.length ? buildUwayLookup(sections, reflectWeights) : null), [sections]);
   const rows = d.univ?.rows || [];
-  const p = { k: num(sc.kPct), m: num(sc.mPct), t: num(sc.tPct) };
-  // 영어·한국사: 성적표 등급이 우선, 원점수만 넣었으면(모의고사) 2027 등급컷으로 등급을 구해 «왜?» 분석에 쓴다
-  const scE = useMemo(() => {
-    const { eng, his: hisGrade } = engHisGrades(sc, sections);
-    return { ...sc, ...(eng ? { eng: String(eng) } : {}), ...(hisGrade ? { hisGrade: String(hisGrade) } : {}) };
-  }, [sc, sections]);
-  const ready = p.k != null && p.m != null && p.t != null;
-  const mine = ready ? Math.round(((p.k + p.m + p.t) / 3) * 100) / 100 : null;
+  // 판정 계산(군 이동·실기·차이·구간·«왜?»)은 makeUnivScorer 한 곳에서 — 담은 후보 다시 계산과 같은 값
+  const U = useMemo(() => makeUnivScorer(sc, sections), [sc, sections]);
+  const { ready, mine } = U;
   const regions = useMemo(() => [...new Set(rows.map((r) => r.region).filter(Boolean))].sort(), [rows]);
   const univNames = useMemo(() => [...new Set(rows.map((r) => r.univ))].sort(), [rows]);
   // base = 지역·검색어·점수 범위만 거른 목록(요약표가 센다), list = 거기에 군·구간까지 거른 목록
   const base = useMemo(() => {
     const near = num(f.near);
     return rows
-      .map((r0) => {
-        // 군은 2027 모집군 기준(자료집에 모집군 변경이 실린 학과는 바뀐 군으로), 작년 군은 group2026 에 둔다
-        const ch = changesFor ? changesFor(r0) : null;
-        const r = { ...r0, group2026: r0.group, group: ch?.group2027 || r0.group, ch };
-        const practical = isPractical(r);
-        const diff = !practical && mine != null && r.pct70 != null ? Math.round((mine - r.pct70) * 10) / 10 : null;
-        return { ...r, practical, diff, b: bandOf(diff), est: estType(r) };
-      })
+      .map(U.base)
       .filter((r) => (!f.region || r.region === f.region)
         && (!f.rg || inRegionGroup(r.region, f.rg))
         && (!f.est || (f.est === '국공립' ? r.est !== '사립' : r.est === f.est))
@@ -236,10 +292,10 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
         && (!f.univs.length || f.univs.includes(r.univ))
         && inField(r.dept, f.field)
         && (f.mine ? picks?.has(pickKey(r, 'univ')) : (!ready || near == null || (r.diff != null && Math.abs(r.diff) <= near))))
-      .map((r) => (ready && !r.practical ? { ...r, an: analyzeRow(r, scE, mine, lookup) } : r))
+      .map(U.analyze)
       .filter((r) => !f.lean || (r.an && (f.lean === 'pro' ? r.an.pros.length > r.an.cons.length : r.an.cons.length === 0)))
       .sort((a, b) => (b.pct70 ?? -1) - (a.pct70 ?? -1));
-  }, [rows, mine, f.region, f.q, f.near, f.chg, f.rg, f.est, f.kind, f.lean, f.univs, f.field, f.mine, picks?.items, ready, changesFor, lookup, scE]);
+  }, [rows, mine, f.region, f.q, f.near, f.chg, f.rg, f.est, f.kind, f.lean, f.univs, f.field, f.mine, picks?.items, ready, U]);
   const list = useMemo(() => base.filter((r) => (!f.group || r.group === f.group) && (!f.band || r.b?.label === f.band)), [base, f.group, f.band]);
   const chance = useMemo(() => {
     const m = new Map();
@@ -280,7 +336,7 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
             </select>
           )}
           <select style={inp} value={f.band} onChange={(e) => setF({ ...f, band: e.target.value })}><option value="">모든 구간</option>{BANDS.map((b) => <option key={b.label}>{b.label}</option>)}</select>
-          {changesFor && (
+          {U.hasChanges && (
             <select style={inp} value={f.chg} onChange={(e) => setF({ ...f, chg: e.target.value })}>
               <option value="">2027 변경 모두</option><option value="any">⚠ 2027 변경 있는 학과만</option><option value="move">⚠ 군 이동 학과만</option><option value="none">변경 표시 없는 학과만</option>
             </select>
@@ -300,7 +356,7 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
           칸은 «학생 국수탐 백분위 평균 − 작년(2026) 정시 70%컷» 차이로만 나눕니다: 안정 +3 이상 · 적정 0~+3 · 소신 −3~0 · 상향 −6~−3 · 어려움 −6 미만.
           대학 환산식(표준점수·가중치)·가산점·영어·한국사·올해 모집인원 변화는 반영하지 않은 참고용입니다. 원서 전에는 «대학별 반영 비교»와 유웨이 진단을 같이 보세요.
           백분위 컷을 공개하지 않은 {noPct}개 학과는 판정에서 빠집니다.
-          {changesFor
+          {U.hasChanges
             ? <>«2027» 칸: 유웨이 2027 정시 자료집(«🔁 변경 사항» 탭)에 실린 변경을 붙였습니다. <b style={{ color: '#e05b7a' }}>⚠ 군 이동</b>은 이 학과 모집군이 바뀐 것으로, 군 필터·합격 가능성 표는 <b>2027 모집군</b> 기준입니다. <b style={{ color: '#e08a4b' }}>⚠ 2027 변경</b>은 그 대학(일부는 학과)의 반영 비율·영어 점수·반영 영역·수학/탐구 지정·학생부 반영 등이 바뀐 것으로, 작년 컷과 그대로 비교하기 어렵습니다. 자료집은 주요대 위주라 표시가 없어도 바뀌었을 수 있으니 모집요강을 확인하세요. 올해 신설 학과는 작년 결과가 없어 목록에 없습니다.{' '}</>
             : null}
           실기/실적위주 전형 {nPractical}개 학과는 실기 점수 비중이 커서 판정하지 않고 «실기 반영»으로만 표시합니다(«내 점수 ±» 칸을 비우면 목록에 보입니다). 출처: {d.univ.source}
@@ -416,19 +472,13 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
   const [opened, setOpened] = useState(() => new Set());
   const [whyOpen, setWhyOpen] = useState(() => new Set());
   const rows = d.college?.rows || [];
-  const auto = useMemo(() => collegeSuneungGrades(sc, sections), [sc, sections]);
-  const autoSn = auto.top2 ?? auto.all;
-  const mySn = num(sc.cgSn) ?? autoSn, myHs = num(sc.cgHs);
+  const C = useMemo(() => makeCollegeScorer(sc, sections), [sc, sections]);
+  const { auto, autoSn, mySn, myHs } = C;
   const regions = useMemo(() => [...new Set(rows.map((r) => r.region).filter(Boolean))].sort(), [rows]);
   const univNames = useMemo(() => [...new Set(rows.map((r) => r.univ))].sort(), [rows]);
   // base = 지역·주야·검색어만 거른 목록(요약표가 센다), list = 거기에 기준·보기 범위·표에서 고른 구간까지 거른 목록
   const base = useMemo(() => rows
-    .map((r) => {
-      const my = r.basis === '수능' ? mySn : myHs;
-      const ch = r.chg2027?.length ? { items: r.chg2027, strong: r.chg2027.some((c) => c.strong) } : null;
-      const x = { ...r, my, b: collegeBand(my, r), ch, est: estType(r) };
-      return { ...x, an: analyzeCollegeRow(x, mySn, myHs) };
-    })
+    .map(C.full)
     .filter((r) => (!f.region || r.region === f.region) && (!f.dayNight || r.dayNight === f.dayNight) && matchQ(`${r.univ} ${r.dept}`, f.q)
       && (!f.univs.length || f.univs.includes(r.univ)) && inField(r.dept, f.field) && (!f.mine || picks?.has(pickKey(r, 'college')))
       && (!f.chg || (f.chg === 'strong' ? r.ch?.strong : f.chg === 'none' ? !r.ch : r.ch))

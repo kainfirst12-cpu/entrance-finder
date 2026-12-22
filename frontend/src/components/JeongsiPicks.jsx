@@ -89,10 +89,11 @@ export function useJeongsiPicks(student, exam) {
   const [reco, setReco] = useState('');
   const [status, setStatus] = useState('');
   const [shared, setShared] = useState(null); // 학생에게 공개한 글 {shared_reco, shared_exam, shared_at}
+  const [rescored, setRescored] = useState(''); // «성적이 바뀌어 n개 판정을 다시 계산» 안내
   const loadedFor = useRef(null);
   const sid = student?.id || null;
   useEffect(() => {
-    loadedFor.current = null; setItems([]); setReco(''); setStatus(''); setShared(null);
+    loadedFor.current = null; setItems([]); setReco(''); setStatus(''); setShared(null); setRescored('');
     if (!sid) return;
     let off = false;
     fetch(`${API_BASE}/api/board/students/${sid}/jeongsi-picks`, { headers: { Authorization: `Bearer ${tok()}` } })
@@ -124,7 +125,9 @@ export function useJeongsiPicks(student, exam) {
   }, [items, reco, sid, exam]);
   const keys = useMemo(() => new Set(items.map((x) => x.key)), [items]);
   return {
-    student, items, reco, setReco, status, shared, setShared, has: (k) => keys.has(k),
+    student, items, reco, setReco, status, shared, setShared, rescored, has: (k) => keys.has(k),
+    loaded: !!sid && loadedFor.current === sid,
+    replaceItems: (next, n) => { setItems(next); setRescored(`성적이 바뀌어 담은 후보 ${n}개의 판정을 다시 계산했습니다 (${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })})`); },
     toggle: (r, kind) => {
       if (!sid) { alert('위 «학생» 줄에서 학생을 먼저 고르세요 — 고른 학과는 그 학생에게 저장됩니다.'); return; }
       const k = pickKey(r, kind);
@@ -277,7 +280,7 @@ export function buildDraft({ student, exam, sc, items, plan = {}, sections = nul
 }
 
 export function PicksPanel({ picks, sc, exam, plan, sections }) {
-  const { student, items, reco, setReco, status, remove, update, clear } = picks;
+  const { student, items, reco, setReco, status, remove, update, clear, rescored } = picks;
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState('edit');
@@ -336,6 +339,7 @@ export function PicksPanel({ picks, sc, exam, plan, sections }) {
     <details open={items.length > 0} style={{ ...box, borderColor: '#3b5b86' }}>
       <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
         📌 {student.name} 지원 후보 {items.length}개 <span style={{ fontSize: 11.5, color: '#8b95a5', fontWeight: 400 }}>— 표의 ☆를 누르면 담기·빼기 · {status || '학생별로 자동 저장'}</span>
+        {rescored && <div style={{ fontSize: 11.5, color: '#3fb27f', fontWeight: 400, marginTop: 2 }}>🔄 {rescored}</div>}
       </summary>
       {items.length === 0 && <div style={{ fontSize: 12.5, color: '#8b95a5', marginTop: 8 }}>아직 담은 학과가 없습니다. 아래 표에서 ☆를 눌러 담으세요.</div>}
       {items.length > 0 && (
