@@ -391,13 +391,36 @@ export function collegeBand(my, r) {
   return COLLEGE_BANDS[3];
 }
 
-export function CollegeTab({ sc, setSc, onAuthError, picks }) {
+// 전문대 «수능 평균 등급» 자동 계산 — 저장된 과목 등급(성적표), 없으면 2027 등급컷으로 구한 등급.
+// 전문대는 대학마다 국·수·영·탐 가운데 몇 개를 보는지 달라 셋 다 보여 주고, 칸이 비면 «상위 2개 평균»을 기본으로 쓴다(선생님이 모집요강에 맞춰 바꿈).
+export function collegeSuneungGrades(sc, sections) {
+  const sec = (id) => sections?.find((s) => s.id === id);
+  const viaCut = (id, v) => { const s = sec(id), n = num(v); return s && n != null ? locate(s, n)?.grade ?? null : null; };
+  const gr = (saved, id, raw) => num(saved) ?? viaCut(id, raw);
+  const inq = [gr(sc.inq1Grade, sc.inq1, sc.inq1Score), gr(sc.inq2Grade, sc.inq2, sc.inq2Score)].filter((x) => x != null);
+  const parts = [
+    ['국어', gr(sc.korGrade, 'cut-korean', sc.kor)],
+    ['수학', gr(sc.mathGrade, 'cut-math', sc.math)],
+    ['영어', gr(sc.eng, 'cut-english', sc.engRaw)],
+    // 탐구는 전문대 대부분 1과목(더 좋은 과목)만 본다
+    ['탐구', inq.length ? Math.min(...inq) : null],
+  ].filter(([, v]) => v != null);
+  const his = gr(sc.hisGrade, 'cut-history', sc.hisRaw);
+  if (!parts.length) return { parts, his, all: null, top3: null, top2: null };
+  const sorted = parts.map(([, v]) => v).sort((a, b) => a - b);
+  const avg = (xs) => (xs.length ? Math.round((xs.reduce((t, x) => t + x, 0) / xs.length) * 100) / 100 : null);
+  return { parts, his, all: avg(sorted), top3: sorted.length >= 3 ? avg(sorted.slice(0, 3)) : null, top2: sorted.length >= 2 ? avg(sorted.slice(0, 2)) : null };
+}
+
+export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
   const d = useIpgyeol(onAuthError);
   const [f, setF] = useState({ region: '', q: '', basis: '', show: 'in', dayNight: '', band: '', chg: '', est: '', rg: '', years: '', how: '', lean: '', univs: [], field: '', mine: false });
   const [opened, setOpened] = useState(() => new Set());
   const [whyOpen, setWhyOpen] = useState(() => new Set());
   const rows = d.college?.rows || [];
-  const mySn = num(sc.cgSn), myHs = num(sc.cgHs);
+  const auto = useMemo(() => collegeSuneungGrades(sc, sections), [sc, sections]);
+  const autoSn = auto.top2 ?? auto.all;
+  const mySn = num(sc.cgSn) ?? autoSn, myHs = num(sc.cgHs);
   const regions = useMemo(() => [...new Set(rows.map((r) => r.region).filter(Boolean))].sort(), [rows]);
   const univNames = useMemo(() => [...new Set(rows.map((r) => r.univ))].sort(), [rows]);
   // base = 지역·주야·검색어만 거른 목록(요약표가 센다), list = 거기에 기준·보기 범위·표에서 고른 구간까지 거른 목록
@@ -435,9 +458,18 @@ export function CollegeTab({ sc, setSc, onAuthError, picks }) {
       <div style={box}>
         <b>학생 등급 넣기</b> <span style={{ fontSize: 12, color: '#8b95a5' }}>— 대학이 수능으로 뽑았는지 학생부로 뽑았는지에 따라 맞는 등급과 비교합니다</span>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-          <label style={{ fontSize: 12 }}>수능 평균 등급<br /><input style={{ ...inp, width: 100 }} placeholder="예: 8.5" value={sc.cgSn || ''} onChange={(e) => setSc({ ...sc, cgSn: e.target.value })} /></label>
+          <label style={{ fontSize: 12 }}>수능 평균 등급<br /><input style={{ ...inp, width: 100 }} placeholder={autoSn != null ? `자동 ${autoSn}` : '예: 8.5'} value={sc.cgSn || ''} onChange={(e) => setSc({ ...sc, cgSn: e.target.value })} /></label>
           <label style={{ fontSize: 12 }}>학생부 평균 등급<br /><input style={{ ...inp, width: 100 }} placeholder="예: 7.8" value={sc.cgHs || ''} onChange={(e) => setSc({ ...sc, cgHs: e.target.value })} /></label>
         </div>
+        {auto.parts.length > 0 && (
+          <div style={{ fontSize: 12, color: '#8b95a5', marginTop: 8, lineHeight: 1.7 }}>
+            저장된 성적의 등급: {auto.parts.map(([k, v]) => `${k} ${v}`).join(' · ')}{auto.his != null ? ` · 한국사 ${auto.his}(전문대는 대부분 반영 안 함)` : ''}
+            {' '}— 수능 평균 등급 {[['상위 2개', auto.top2], ['상위 3개', auto.top3], [`${auto.parts.map(([k]) => k[0]).join('')} 전체`, auto.all]].filter(([, v]) => v != null).map(([l, v]) => (
+              <button key={l} className="btn" style={{ padding: '1px 7px', marginLeft: 4, fontSize: 11.5 }} onClick={() => setSc({ ...sc, cgSn: String(v) })}>{l} {v}</button>
+            ))}
+            <br />{sc.cgSn ? `지금은 직접 넣은 ${sc.cgSn}등급으로 비교합니다(칸을 비우면 자동값 사용).` : `칸이 비어 있어 자동값 ${autoSn}등급(${auto.top2 != null ? '상위 2개 평균' : '전체 평균'}, 탐구는 좋은 1과목)으로 비교합니다. 대학마다 반영 영역 수가 다르니 모집요강에 맞춰 골라 주세요.`}
+          </div>
+        )}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
           <select style={inp} value={f.show} onChange={(e) => setF({ ...f, show: e.target.value, band: '' })}>
             <option value="in">최저 안쪽만</option><option value="near">최저 +0.5 근처까지</option><option value="all">전부</option>

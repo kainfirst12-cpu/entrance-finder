@@ -390,7 +390,7 @@ export default function JeongsiGuide({ onAuthError }) {
       {tab === 'score' && <ScoreTab g={g} sc={sc} setSc={setSc} />}
       {tab === 'reflect' && <ReflectTab g={g} sc={sc} setSc={setSc} />}
       {tab === 'predict' && <UnivPredictTab sc={sc} setSc={setSc} onAuthError={onAuthError} sections={g?.sections} student={student} exam={exam} picks={picks} />}
-      {tab === 'college' && <CollegeTab sc={sc} setSc={setSc} onAuthError={onAuthError} picks={picks} />}
+      {tab === 'college' && <CollegeTab sc={sc} setSc={setSc} onAuthError={onAuthError} picks={picks} sections={g?.sections} />}
       {tab === 'plan' && <PlanTab g={g} plan={plan} setPlan={setPlan} student={student} setStudent={setStudent} picks={picks} />}
 
       {['changes', 'special', 'all'].includes(tab) && (
