@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { API_BASE } from '../apiBase';
 import { mdPreview } from '../mdPreview';
-import { useJeongsiPicks, PicksPanel } from './JeongsiPicks';
+import { useJeongsiPicks, PicksPanel, firstChoice, bandRank, BAND_COLOR } from './JeongsiPicks';
 import StudentPicker from './StudentPicker';
 import { ScoreTab } from './JeongsiScore';
 import { UnivPredictTab, CollegeTab } from './JeongsiPredict';
@@ -182,20 +182,40 @@ function warningsFor(g, univ, unit) {
   }
   return out.slice(0, 8);
 }
-function PlanTab({ g, plan, setPlan, student, setStudent }) {
+function PlanTab({ g, plan, setPlan, student, setStudent, picks }) {
   const [msg, setMsg] = useState('');
   const upd = (gr, k, v) => setPlan({ ...plan, [gr]: { ...(plan[gr] || {}), [k]: v } });
+  // 📌 판정 탭에서 담은 4년제 후보(군별) — 고르면 대학·모집단위·메모를 채운다. 유웨이 점수 두 칸은 환산 기준이 달라 비워 둔다.
+  const pickList = (gr) => (picks?.items || []).filter((x) => x.kind !== 'college' && x.group === gr).sort((a, b) => bandRank(a.band) - bandRank(b.band) || (b.diff ?? 0) - (a.diff ?? 0));
+  const fromPick = (gr, x) => {
+    const cur = plan[gr] || {};
+    const same = cur.univ === x.univ && cur.unit === x.dept;
+    return { ...cur, univ: x.univ, unit: x.dept, pickKey: x.key, cut: same ? cur.cut : '', mine: same ? cur.mine : '', memo: x.memo || (same ? cur.memo : '') || '' };
+  };
+  const loadPick = (gr, key) => { const x = pickList(gr).find((p) => p.key === key); if (x) setPlan({ ...plan, [gr]: fromPick(gr, x) }); };
+  const fillMains = () => {
+    const next = { ...plan }; const filled = [];
+    for (const gr of GROUPS) {
+      const m = firstChoice(pickList(gr)).main;
+      if (!m) continue;
+      if (plan[gr]?.univ && plan[gr]?.pickKey !== m.key && !confirm(`${gr}군에 이미 «${plan[gr].univ} ${plan[gr].unit || ''}»가 있습니다. 담은 후보의 주력 «${m.univ} ${m.dept}»로 바꿀까요?`)) continue;
+      next[gr] = fromPick(gr, m); filled.push(`${gr}군 ${m.univ} ${m.dept}`);
+    }
+    setPlan(next);
+    setMsg(filled.length ? `담은 후보에서 채웠습니다: ${filled.join(' · ')} — 유웨이 지원가능점수·내 환산점수는 입시매니저에서 옮겨 적어 주세요.` : '채울 후보가 없습니다 — 판정 탭에서 ☆로 학과를 담으세요.');
+  };
   const lines = GROUPS.map((gr) => {
     const x = plan[gr] || {};
     const diff = num(x.mine) != null && num(x.cut) != null ? Math.round((num(x.mine) - num(x.cut)) * 100) / 100 : null;
-    return { gr, x, diff, v: verdict(diff), warns: warningsFor(g, x.univ, x.unit) };
+    const pick = (picks?.items || []).find((p) => p.key === x.pickKey) || null;
+    return { gr, x, diff, v: verdict(diff), warns: warningsFor(g, x.univ, x.unit), pick };
   });
   const save = async () => {
     if (!student) { setMsg('학생을 먼저 고르세요'); return; }
     const content = [
       `# 정시 가·나·다군 조합 (${new Date().toLocaleDateString('ko-KR')})`,
-      '', '| 군 | 대학 | 모집단위 | 유웨이 지원가능점수 | 내 환산점수 | 차이 | 진단 | 메모 |', '|---|---|---|---|---|---|---|---|',
-      ...lines.map(({ gr, x, diff, v }) => `| ${gr}군 | ${x.univ || ''} | ${x.unit || ''} | ${x.cut || ''} | ${x.mine || ''} | ${diff ?? ''} | ${v?.t || ''} | ${(x.memo || '').replace(/\|/g, '/')} |`),
+      '', '| 군 | 대학 | 모집단위 | 유웨이 지원가능점수 | 내 환산점수 | 차이 | 진단 | 어디가 판정(작년 70%컷) | 메모 |', '|---|---|---|---|---|---|---|---|---|',
+      ...lines.map(({ gr, x, diff, v, pick }) => `| ${gr}군 | ${x.univ || ''} | ${x.unit || ''} | ${x.cut || ''} | ${x.mine || ''} | ${diff ?? ''} | ${v?.t || ''} | ${pick ? `${pick.band}${pick.diff != null ? ` (${pick.diff > 0 ? '+' : ''}${pick.diff})` : ''}` : ''} | ${(x.memo || '').replace(/\|/g, '/')} |`),
       '', '## 확인할 변경 사항', ...lines.flatMap(({ gr, warns }) => warns.map((w) => `- ${gr}군 · ${w.title}: ${w.text}`)),
       '', '※ 진단 구간은 유웨이 지원가능점수와의 차이로 단순 구분(차이 0 이상 / −3 이내 / 그 아래). 원서 마감까지 지원가능점수가 바뀌므로 다시 확인.',
     ].join('\n');
@@ -216,9 +236,26 @@ function PlanTab({ g, plan, setPlan, student, setStudent }) {
         군마다 «안정 1 · 적정 1 · 소신 1»이 겹치지 않게 짜고, 다군은 경쟁률이 높아 지나친 상향보다 적정·소신을 권합니다(유웨이 분석자료).
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
-        {lines.map(({ gr, x, diff, v, warns }) => (
+        {lines.map(({ gr, x, diff, v, warns, pick }) => (
           <div key={gr} style={{ ...box, borderColor: v ? v.c : undefined }}>
             <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>{gr}군</div>
+            {student && (
+              pickList(gr).length ? (
+                <select style={{ ...inp, width: '100%', marginBottom: 8 }} value="" onChange={(e) => loadPick(gr, e.target.value)}>
+                  <option value="">📌 담은 후보에서 불러오기 ({pickList(gr).length}개)</option>
+                  {pickList(gr).map((p) => <option key={p.key} value={p.key}>{p.band || '-'} · {p.univ} {p.dept}{p.diff != null ? ` (${p.diff > 0 ? '+' : ''}${p.diff})` : ''} · {p.type}</option>)}
+                </select>
+              ) : <div style={{ fontSize: 11.5, color: '#8b95a5', marginBottom: 8 }}>📌 {gr}군에 담은 후보 없음 — «4년제 합격 판정» 탭에서 ☆로 담으면 여기서 불러옵니다</div>
+            )}
+            {pick && (
+              <div style={{ fontSize: 11.5, background: 'rgba(59,91,134,0.18)', borderRadius: 6, padding: 8, marginBottom: 8, lineHeight: 1.6 }}>
+                <b style={{ color: BAND_COLOR[pick.band] }}>어디가 판정 {pick.band}</b>
+                {pick.diff != null && <> · 국수탐 평균이 작년 70%컷{pick.cut != null ? ` ${pick.cut}` : ''}보다 {pick.diff > 0 ? '+' : ''}{pick.diff}</>}
+                {' '}· <span style={{ color: '#3fb27f' }}>▲{pick.pros.length}</span> <span style={{ color: '#e05b7a' }}>▼{pick.cons.length}</span>
+                {pick.summary && <div style={{ color: '#a9b3c1' }}>{pick.summary}</div>}
+                {pick.type && <div style={{ color: '#8b95a5' }}>전형: {pick.type}</div>}
+              </div>
+            )}
             {[['univ', '대학'], ['unit', '모집단위'], ['cut', '유웨이 지원가능점수'], ['mine', '내 환산점수']].map(([k, l]) => (
               <label key={k} style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>{l}<br />
                 <input style={{ ...inp, width: '100%' }} value={x[k] || ''} onChange={(e) => upd(gr, k, e.target.value)} />
@@ -238,6 +275,7 @@ function PlanTab({ g, plan, setPlan, student, setStudent }) {
       <div style={{ ...box, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <StudentPicker value={student} onChange={(s) => setStudent(s ? { id: s.id, name: s.name, school: s.school || '' } : null)} style={inp} />
         <button className="btn" onClick={save}>학생 기록에 저장</button>
+        {student && <button className="btn" disabled={!(picks?.items || []).some((p) => p.kind !== 'college')} onClick={fillMains} title="담은 후보에서 군마다 주력(소신 중 유리한 점이 많은 학과, 없으면 안정·적정 1위)을 골라 채웁니다">📌 담은 후보로 군별 주력 채우기</button>}
         <button className="btn" onClick={() => { if (confirm('세 군 입력을 모두 지울까요?')) setPlan({}); }}>비우기</button>
         <span style={{ fontSize: 12, color: '#8b95a5' }}>{msg}</span>
       </div>
@@ -302,7 +340,7 @@ export default function JeongsiGuide({ onAuthError }) {
       {tab === 'reflect' && <ReflectTab g={g} sc={sc} setSc={setSc} />}
       {tab === 'predict' && <UnivPredictTab sc={sc} setSc={setSc} onAuthError={onAuthError} sections={g?.sections} student={student} exam={exam} picks={picks} />}
       {tab === 'college' && <CollegeTab sc={sc} setSc={setSc} onAuthError={onAuthError} picks={picks} />}
-      {tab === 'plan' && <PlanTab g={g} plan={plan} setPlan={setPlan} student={student} setStudent={setStudent} />}
+      {tab === 'plan' && <PlanTab g={g} plan={plan} setPlan={setPlan} student={student} setStudent={setStudent} picks={picks} />}
 
       {['changes', 'special', 'all'].includes(tab) && (
         <div style={{ ...box, display: 'flex', gap: 8, alignItems: 'center' }}>

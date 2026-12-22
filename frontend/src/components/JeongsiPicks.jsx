@@ -130,9 +130,19 @@ export function useJeongsiPicks(student, exam) {
   };
 }
 
-const BAND_ORDER = ['안정', '적정', '소신', '상향', '어려움', '평균 안', '최저 안', '최저 근처', '최저 밖'];
-const BAND_COLOR = { 안정: '#3fb27f', 적정: '#7cc46b', 소신: '#d4a640', 상향: '#e08a4b', 어려움: '#e05b7a', '평균 안': '#3fb27f', '최저 안': '#7cc46b', '최저 근처': '#d4a640', '최저 밖': '#e05b7a' };
-const bandRank = (b) => { const i = BAND_ORDER.indexOf(b); return i < 0 ? 99 : i; };
+export const BAND_ORDER = ['안정', '적정', '소신', '상향', '어려움', '평균 안', '최저 안', '최저 근처', '최저 밖'];
+export const BAND_COLOR = { 안정: '#3fb27f', 적정: '#7cc46b', 소신: '#d4a640', 상향: '#e08a4b', 어려움: '#e05b7a', '평균 안': '#3fb27f', '최저 안': '#7cc46b', '최저 근처': '#d4a640', '최저 밖': '#e05b7a' };
+export const bandRank = (b) => { const i = BAND_ORDER.indexOf(b); return i < 0 ? 99 : i; };
+
+// 군 하나에서 주력·안전판 고르기(규칙): 안정·적정이 있으면 소신 중 (유리−불리)가 큰 학과를 주력으로, 안정·적정 1위를 안전판으로.
+// 소신이 없으면 안정·적정 1위가 주력. 둘 다 없으면 상향 중에서.
+export function firstChoice(xs) {
+  const sc2 = (x) => (x.pros?.length || 0) - (x.cons?.length || 0);
+  const safe = xs.filter((x) => ['안정', '적정', '평균 안', '최저 안'].includes(x.band)).sort((a, b) => sc2(b) - sc2(a) || (a.diff ?? 0) - (b.diff ?? 0));
+  const reach = xs.filter((x) => ['소신', '최저 근처'].includes(x.band)).sort((a, b) => sc2(b) - sc2(a) || (b.diff ?? 0) - (a.diff ?? 0));
+  const rest = xs.filter((x) => !safe.includes(x) && !reach.includes(x)).sort((a, b) => (b.diff ?? -99) - (a.diff ?? -99));
+  return { main: reach[0] && safe.length ? reach[0] : safe[0] || reach[0] || rest[0] || null, backup: safe[0] || null };
+}
 
 // 규칙으로 만드는 정리 초안 — 숫자·근거는 저장된 후보 그대로. AI 다듬기는 이 글만 보고 쓴다.
 export function buildDraft({ student, exam, sc, items }) {
@@ -156,13 +166,6 @@ export function buildDraft({ student, exam, sc, items }) {
     if (x.chg) out.push(`   - 🔄 ${x.chg} — 모집요강 확인`);
     if (x.memo) out.push(`   - 📝 선생님 메모: ${x.memo}`);
     return out;
-  };
-  // 1순위 제안: 안정·적정 가운데 (유리−불리)가 큰 학과 → 없으면 소신 중에서
-  const firstChoice = (xs) => {
-    const sc2 = (x) => x.pros.length - x.cons.length;
-    const safe = xs.filter((x) => ['안정', '적정', '평균 안', '최저 안'].includes(x.band)).sort((a, b) => sc2(b) - sc2(a) || (a.diff ?? 0) - (b.diff ?? 0));
-    const reach = xs.filter((x) => ['소신', '최저 근처'].includes(x.band)).sort((a, b) => sc2(b) - sc2(a) || (b.diff ?? 0) - (a.diff ?? 0));
-    return { main: reach[0] && safe.length ? reach[0] : safe[0] || reach[0] || null, backup: safe[0] || null };
   };
   const warn = [];
   const univ = items.filter((x) => x.kind !== 'college');
