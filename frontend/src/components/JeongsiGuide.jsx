@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { API_BASE } from '../apiBase';
 import { mdPreview } from '../mdPreview';
+import { useJeongsiPicks, PicksPanel } from './JeongsiPicks';
 import StudentPicker from './StudentPicker';
 import { ScoreTab } from './JeongsiScore';
 import { UnivPredictTab, CollegeTab } from './JeongsiPredict';
@@ -257,6 +258,8 @@ export default function JeongsiGuide({ onAuthError }) {
   const [student, setStudent] = useState(saved.student || null);
   const [exam, setExam] = useState(saved.exam || '2027 수능');
   useEffect(() => { try { localStorage.setItem(PLAN_KEY, JSON.stringify({ sc, plan, student, exam })); } catch { /* 저장소 막힘 */ } }, [sc, plan, student, exam]);
+  // 📌 학생별 정시 지원 후보(판정·전문대 표에서 ☆로 담음) — 두 탭과 조합 탭이 같은 목록을 본다
+  const picks = useJeongsiPicks(student, exam);
 
   useEffect(() => {
     fetch(`${API_BASE}/api/jeongsi/guide`, { headers: { Authorization: `Bearer ${localStorage.getItem('ef_token')}` } })
@@ -294,10 +297,11 @@ export default function JeongsiGuide({ onAuthError }) {
       {['score', 'reflect', 'predict', 'college', 'plan'].includes(tab) && (
         <JeongsiStudentBar student={student} setStudent={setStudent} exam={exam} setExam={setExam} sc={sc} setSc={setSc} />
       )}
+      {['predict', 'college', 'plan'].includes(tab) && <PicksPanel picks={picks} sc={sc} exam={exam} />}
       {tab === 'score' && <ScoreTab g={g} sc={sc} setSc={setSc} />}
       {tab === 'reflect' && <ReflectTab g={g} sc={sc} setSc={setSc} />}
-      {tab === 'predict' && <UnivPredictTab sc={sc} setSc={setSc} onAuthError={onAuthError} sections={g?.sections} student={student} exam={exam} />}
-      {tab === 'college' && <CollegeTab sc={sc} setSc={setSc} onAuthError={onAuthError} />}
+      {tab === 'predict' && <UnivPredictTab sc={sc} setSc={setSc} onAuthError={onAuthError} sections={g?.sections} student={student} exam={exam} picks={picks} />}
+      {tab === 'college' && <CollegeTab sc={sc} setSc={setSc} onAuthError={onAuthError} picks={picks} />}
       {tab === 'plan' && <PlanTab g={g} plan={plan} setPlan={setPlan} student={student} setStudent={setStudent} />}
 
       {['changes', 'special', 'all'].includes(tab) && (

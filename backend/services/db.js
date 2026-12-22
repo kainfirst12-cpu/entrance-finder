@@ -210,6 +210,16 @@ export async function initDb() {
         UNIQUE (student_id, exam)
       );
     `);
+    // 정시 가이드 — 학생별 정시 지원 후보(합격 판정·전문대 찾기에서 «담기») + 추천 정리 글. 학생당 한 줄
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS ef_jeongsi_picks (
+        student_id INTEGER PRIMARY KEY REFERENCES ef_students(id) ON DELETE CASCADE,
+        exam       TEXT NOT NULL DEFAULT '',
+        items      JSONB NOT NULL DEFAULT '[]'::jsonb,
+        reco       TEXT NOT NULL DEFAULT '',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+    `);
     // 수행평가 아카이브 — 업로드 자료의 AI 정리본을 분야·주제·학교별로 보관
     await pool.query(`
       CREATE TABLE IF NOT EXISTS ef_suhaeng (

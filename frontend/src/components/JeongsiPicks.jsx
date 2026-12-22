@@ -1,0 +1,293 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { API_BASE } from '../apiBase';
+import { mdPreview } from '../mdPreview';
+
+// 📌 정시 지원 후보 — 합격 판정(4년제)·전문대 찾기 표에서 «☆ 담기»로 고른 학과를 학생별로 저장하고(ef_jeongsi_picks),
+// 군별 정리 초안(규칙) → AI 로 다듬기 → 학생 기록(«정시 상담»)에 남긴다.
+// 저장: GET/PUT /api/board/students/:id/jeongsi-picks (담기·지우기·메모·정리 글을 고칠 때마다 잠깐 뒤 자동 저장)
+
+const tok = () => localStorage.getItem('ef_token');
+const box = { background: 'var(--card, #161b22)', border: '1px solid var(--border, #2a3140)', borderRadius: 10, padding: 14, marginBottom: 12 };
+const inp = { background: 'var(--bg2, #0f141b)', color: 'inherit', border: '1px solid var(--border, #2a3140)', borderRadius: 6, padding: '6px 8px' };
+const aiCreds = () => {
+  const model = localStorage.getItem('ef_model') || 'claude';
+  const group = model.startsWith('gemini') ? 'gemini' : model.startsWith('gpt') || model.startsWith('o') ? 'gpt' : 'claude';
+  const keyName = { claude: 'ef_apikey', gemini: 'ef_geminikey', gpt: 'ef_gptkey' }[group];
+  return { model, group, apiKey: localStorage.getItem(keyName) };
+};
+const sg = (x) => (x == null ? '' : `${x > 0 ? '+' : ''}${Math.round(x * 10) / 10}`);
+
+// ── 계열(학과 이름 낱말로 가름 — 한 학과가 두 계열에 걸칠 수 있음) ──
+export const FIELDS = [
+  { k: 'hum', label: '인문', re: /국어|국문|영어|영문|문학|사학|역사|철학|어문|언어|일어|일문|중어|중문|독어|독문|불어|불문|노어|서어|인문|한문|문헌|고고|미술사|종교|신학|기독/ },
+  { k: 'soc', label: '사회·상경', re: /경영|경제|행정|정치|사회|법|미디어|언론|신문|방송|광고|홍보|무역|회계|세무|금융|심리|복지|관광|호텔|부동산|통상|지리|국제|글로벌|비즈니스|마케팅|물류|소비자|아동|가족|문헌정보|외교|경찰|군사|국방/ },
+  { k: 'nat', label: '자연', re: /수학|물리|화학|생명|생물|지구|통계|천문|해양|환경|식품|영양|농|원예|산림|동물|자연|과학|바이오|축산|조경|의류/ },
+  { k: 'eng', label: '공학', re: /공학|공과|기계|전자|전기|컴퓨터|소프트웨어|정보|건축|토목|신소재|재료|화공|산업|인공지능|AI|반도체|데이터|로봇|자동차|항공|우주|조선|에너지|IT|ICT|모빌리티|시스템|통신|보안|게임|융합|원자력|미래자동차/ },
+  { k: 'med', label: '의약·보건', re: /의예|의학|치의|한의|약학|약과|간호|수의|보건|물리치료|작업치료|임상|방사선|치위생|치기공|재활|언어치료|응급|안경|의료|뷰티|피부/ },
+  { k: 'edu', label: '교육', re: /교육|사범|초등/ },
+  { k: 'art', label: '예체능', re: /체육|스포츠|음악|미술|디자인|예술|무용|연극|영화|실용음악|성악|작곡|피아노|공연|만화|애니|사진|조형|패션|태권|골프|레저/ },
+  { k: 'free', label: '자유전공·광역', re: /자유전공|자율전공|광역|무전공|자유학부|통합선발|계열$/ },
+];
+export const inField = (dept, k) => { const f = FIELDS.find((x) => x.k === k); return !f || f.re.test(String(dept || '')); };
+// «경영, 경제» 처럼 쉼표로 여러 낱말을 넣으면 하나라도 들어간 학과
+export const matchQ = (text, q) => {
+  const ts = String(q || '').split(/[,，]/).map((t) => t.trim()).filter(Boolean);
+  return !ts.length || ts.some((t) => text.includes(t));
+};
+
+// 대학 여러 곳 고르기(칩) — 이름 일부를 치고 목록에서 고르거나 Enter
+export function UnivChips({ all, value, onChange, placeholder = '대학 고르기(여러 곳)' }) {
+  const [t, setT] = useState('');
+  const id = useMemo(() => `univ-list-${Math.random().toString(36).slice(2, 8)}`, []);
+  const add = (name) => {
+    const hit = all.includes(name) ? name : all.find((u) => u.includes(name));
+    if (hit && !value.includes(hit)) onChange([...value, hit]);
+    setT('');
+  };
+  return (
+    <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+      {value.map((u) => (
+        <span key={u} style={{ fontSize: 12, background: '#24344a', borderRadius: 12, padding: '3px 8px' }}>
+          {u} <button type="button" onClick={() => onChange(value.filter((x) => x !== u))} style={{ background: 'none', border: 0, color: '#e05b7a', cursor: 'pointer', padding: 0 }}>✕</button>
+        </span>
+      ))}
+      <input list={id} style={{ ...inp, width: 170 }} placeholder={placeholder} value={t}
+        onChange={(e) => { const v = e.target.value; if (all.includes(v)) add(v); else setT(v); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && t.trim()) { e.preventDefault(); add(t.trim()); } }} />
+      <datalist id={id}>{all.filter((u) => !value.includes(u) && (!t || u.includes(t))).slice(0, 80).map((u) => <option key={u} value={u} />)}</datalist>
+      {value.length > 0 && <button type="button" className="btn" style={{ fontSize: 11, padding: '2px 8px' }} onClick={() => onChange([])}>대학 선택 풀기</button>}
+    </span>
+  );
+}
+
+// 표의 한 줄 → 저장할 후보
+export function pickKey(r, kind) {
+  return kind === 'college' ? `c|${r.univ}|${r.dept}|${r.type}|${r.dayNight || ''}` : `u|${r.unvCd}|${r.group2026 || r.group}|${r.type}|${r.dept}`;
+}
+export function pickFromRow(r, kind) {
+  const an = r.an || {};
+  const chg = kind === 'college'
+    ? (r.ch?.items || []).map((c) => c.title).join(', ')
+    : r.ch?.move ? `모집군 이동 ${r.ch.move.from}→${r.ch.move.to}` : r.ch?.items?.length ? '2027 반영 방법 변경' : '';
+  return {
+    key: pickKey(r, kind), kind, univ: r.univ, dept: r.dept, type: r.type, group: kind === 'college' ? '' : r.group,
+    region: r.region, est: r.est, band: r.b?.label || '', basis: r.basis || '',
+    diff: kind === 'college' ? null : r.diff, cut: kind === 'college' ? null : r.pct70, avg: r.avg ?? null, min: r.min ?? null,
+    rate: r.rate ?? null, recruit: kind === 'college' ? r.quota ?? null : r.recruit ?? null, my: kind === 'college' ? r.my ?? null : null,
+    summary: an.summary || '', pros: an.pros || [], cons: an.cons || [], notes: an.notes || [], chg, memo: '',
+    addedAt: new Date().toISOString().slice(0, 16),
+  };
+}
+
+// 학생 한 명의 후보 목록 — 학생이 바뀌면 불러오고, 바뀌면 잠깐 뒤 저장
+export function useJeongsiPicks(student, exam) {
+  const [items, setItems] = useState([]);
+  const [reco, setReco] = useState('');
+  const [status, setStatus] = useState('');
+  const loadedFor = useRef(null);
+  const sid = student?.id || null;
+  useEffect(() => {
+    loadedFor.current = null; setItems([]); setReco(''); setStatus('');
+    if (!sid) return;
+    let off = false;
+    fetch(`${API_BASE}/api/board/students/${sid}/jeongsi-picks`, { headers: { Authorization: `Bearer ${tok()}` } })
+      .then((r) => r.json())
+      .then((j) => {
+        if (off) return;
+        if (!j.success) { setStatus(j.message || '후보를 불러오지 못했습니다'); return; }
+        setItems(j.picks.items || []); setReco(j.picks.reco || '');
+        loadedFor.current = sid;
+      })
+      .catch((e) => !off && setStatus(e.message));
+    return () => { off = true; };
+  }, [sid]);
+  useEffect(() => {
+    if (!sid || loadedFor.current !== sid) return;
+    setStatus('저장 중…');
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`${API_BASE}/api/board/students/${sid}/jeongsi-picks`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok()}` },
+          body: JSON.stringify({ exam, items, reco }),
+        });
+        const j = await r.json();
+        setStatus(j.success ? `저장됨 ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}` : (j.message || '저장 실패'));
+      } catch (e) { setStatus(`저장 실패: ${e.message}`); }
+    }, 700);
+    return () => clearTimeout(t);
+  }, [items, reco, sid, exam]);
+  const keys = useMemo(() => new Set(items.map((x) => x.key)), [items]);
+  return {
+    student, items, reco, setReco, status, has: (k) => keys.has(k),
+    toggle: (r, kind) => {
+      if (!sid) { alert('위 «학생» 줄에서 학생을 먼저 고르세요 — 고른 학과는 그 학생에게 저장됩니다.'); return; }
+      const k = pickKey(r, kind);
+      setItems((xs) => (xs.some((x) => x.key === k) ? xs.filter((x) => x.key !== k) : [...xs, pickFromRow(r, kind)]));
+    },
+    remove: (k) => setItems((xs) => xs.filter((x) => x.key !== k)),
+    update: (k, patch) => setItems((xs) => xs.map((x) => (x.key === k ? { ...x, ...patch } : x))),
+    clear: () => setItems([]),
+  };
+}
+
+const BAND_ORDER = ['안정', '적정', '소신', '상향', '어려움', '평균 안', '최저 안', '최저 근처', '최저 밖'];
+const BAND_COLOR = { 안정: '#3fb27f', 적정: '#7cc46b', 소신: '#d4a640', 상향: '#e08a4b', 어려움: '#e05b7a', '평균 안': '#3fb27f', '최저 안': '#7cc46b', '최저 근처': '#d4a640', '최저 밖': '#e05b7a' };
+const bandRank = (b) => { const i = BAND_ORDER.indexOf(b); return i < 0 ? 99 : i; };
+
+// 규칙으로 만드는 정리 초안 — 숫자·근거는 저장된 후보 그대로. AI 다듬기는 이 글만 보고 쓴다.
+export function buildDraft({ student, exam, sc, items }) {
+  const L = [];
+  const v = (k) => (sc?.[k] ? String(sc[k]) : '');
+  L.push(`# ${student?.name || '학생'} 정시 지원 후보 정리 (${exam || ''}, ${new Date().toLocaleDateString('ko-KR')})`, '');
+  const score = [v('kPct') && `국어 백분위 ${v('kPct')}`, v('mPct') && `수학 백분위 ${v('mPct')}`, v('tPct') && `탐구 백분위(평균) ${v('tPct')}`,
+    v('eng') && `영어 ${v('eng')}등급`, v('hisGrade') && `한국사 ${v('hisGrade')}등급`, v('mathSel') && `수학 선택 ${v('mathSel')}`,
+    (v('inq1Name') || v('inq2Name')) && `탐구 ${[v('inq1Name'), v('inq2Name')].filter(Boolean).join('·')}`,
+    v('cgSn') && `(전문대) 수능 평균 ${v('cgSn')}등급`, v('cgHs') && `(전문대) 학생부 평균 ${v('cgHs')}등급`].filter(Boolean);
+  if (score.length) L.push(`**성적**: ${score.join(' · ')}`, '');
+  const pickLine = (x, i) => {
+    const nums = x.kind === 'college'
+      ? [x.basis && `${x.basis} 기준`, x.my != null && `내 ${x.my}등급`, x.avg != null && `합격자 평균 ${x.avg}`, x.min != null && `최저 ${x.min}`]
+      : [x.diff != null && `컷 대비 ${sg(x.diff)}`, x.cut != null && `70%컷 ${x.cut}`];
+    const meta = [...nums, x.rate > 0 && `경쟁률 ${x.rate}:1`, x.recruit > 0 && `모집 ${x.recruit}명`, x.est, x.region].filter(Boolean).join(' · ');
+    const out = [`${i + 1}. **${x.univ} ${x.dept}** (${x.type || ''}) — ${x.band || '판정 없음'}${meta ? ` · ${meta}` : ''}`];
+    x.pros.slice(0, 4).forEach((t) => out.push(`   - 👍 ${t}`));
+    // 2027 변경은 아래 🔄 한 줄로 모은다(표의 «2027 칸을 눌러» 안내는 글에서 뺌)
+    x.cons.filter((t) => !/^2027 (반영 방법 변경|모집군 이동)/.test(t)).slice(0, 4).forEach((t) => out.push(`   - ⚠ ${t}`));
+    if (x.chg) out.push(`   - 🔄 ${x.chg} — 모집요강 확인`);
+    if (x.memo) out.push(`   - 📝 선생님 메모: ${x.memo}`);
+    return out;
+  };
+  // 1순위 제안: 안정·적정 가운데 (유리−불리)가 큰 학과 → 없으면 소신 중에서
+  const firstChoice = (xs) => {
+    const sc2 = (x) => x.pros.length - x.cons.length;
+    const safe = xs.filter((x) => ['안정', '적정', '평균 안', '최저 안'].includes(x.band)).sort((a, b) => sc2(b) - sc2(a) || (a.diff ?? 0) - (b.diff ?? 0));
+    const reach = xs.filter((x) => ['소신', '최저 근처'].includes(x.band)).sort((a, b) => sc2(b) - sc2(a) || (b.diff ?? 0) - (a.diff ?? 0));
+    return { main: reach[0] && safe.length ? reach[0] : safe[0] || reach[0] || null, backup: safe[0] || null };
+  };
+  const warn = [];
+  const univ = items.filter((x) => x.kind !== 'college');
+  if (univ.length) {
+    for (const g of ['가', '나', '다']) {
+      const xs = univ.filter((x) => x.group === g).sort((a, b) => bandRank(a.band) - bandRank(b.band) || (b.diff ?? 0) - (a.diff ?? 0));
+      L.push(`## ${g}군 (${xs.length}개)`);
+      if (!xs.length) { L.push('- 담은 학과 없음', ''); warn.push(`${g}군에 담은 학과가 없습니다 — 한 군을 비우면 지원 기회가 줄어듭니다.`); continue; }
+      const cnt = BAND_ORDER.slice(0, 5).map((b) => [b, xs.filter((x) => x.band === b).length]).filter(([, n]) => n).map(([b, n]) => `${b} ${n}`).join(' · ');
+      L.push(`배분: ${cnt}`, '');
+      xs.forEach((x, i) => L.push(...pickLine(x, i)));
+      const fc = firstChoice(xs);
+      if (fc.main) L.push('', `→ 규칙 제안: 주력 **${fc.main.univ} ${fc.main.dept}**${fc.backup && fc.backup !== fc.main ? `, 안전판 **${fc.backup.univ} ${fc.backup.dept}**` : ''}`);
+      if (xs.every((x) => ['상향', '어려움'].includes(x.band))) warn.push(`${g}군은 상향·어려움만 담겼습니다 — 적정 이상 학과를 하나는 같이 보세요.`);
+      if (xs.length >= 2 && xs.every((x) => x.band === '안정')) warn.push(`${g}군은 안정만 담겼습니다 — 한 단계 높은 소신 지원도 검토해 보세요.`);
+      if (g === '다' && xs.some((x) => ['상향', '어려움'].includes(x.band))) warn.push('다군은 모집 인원이 적고 경쟁률이 높아 상향보다 적정·소신이 낫습니다(유웨이 분석자료).');
+      L.push('');
+    }
+  }
+  const col = items.filter((x) => x.kind === 'college').sort((a, b) => bandRank(a.band) - bandRank(b.band));
+  if (col.length) {
+    L.push(`## 전문대 (${col.length}개) — 전문대 정시는 군 제한 없이 여러 곳 지원 가능`);
+    col.forEach((x, i) => L.push(...pickLine(x, i)));
+    L.push('');
+  }
+  const chgs = items.filter((x) => x.chg);
+  L.push('## 군 배분 진단');
+  if (warn.length) warn.forEach((w) => L.push(`- ${w}`)); else L.push('- 군마다 학과가 담겨 있고 한쪽으로 치우치지 않았습니다.');
+  L.push('', '## 원서 전 확인할 것');
+  if (chgs.length) chgs.forEach((x) => L.push(`- ${x.univ} ${x.dept}: ${x.chg}`));
+  L.push('- 대학별 환산점수·지원가능점수는 원서 접수 직전 다시 확인', '- 판정은 작년(2026) 입결 기준 — 올해 지원자 수·모집 인원 변화에 따라 달라질 수 있음');
+  return L.join('\n');
+}
+
+export function PicksPanel({ picks, sc, exam }) {
+  const { student, items, reco, setReco, status, remove, update, clear } = picks;
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [view, setView] = useState('edit');
+  if (!student) {
+    return <div style={{ ...box, fontSize: 12.5, color: '#8b95a5' }}>📌 학생을 고르면 표의 <b>☆</b>로 학과를 담아 그 학생의 <b>지원 후보</b>로 저장하고, 군별 추천 정리를 만들 수 있습니다.</div>;
+  }
+  const groups = [['가', '가군'], ['나', '나군'], ['다', '다군'], ['', '전문대']];
+  const draft = () => { setReco(buildDraft({ student, exam, sc, items })); setView('edit'); setMsg('규칙으로 초안을 만들었습니다 — 고쳐 쓰거나 «AI로 다듬기»를 누르세요.'); };
+  const polish = async () => {
+    const { model, group, apiKey } = aiCreds();
+    if (!apiKey) { setMsg('AI로 다듬으려면 설정에서 지금 고른 AI의 키를 등록해 주세요 (초안은 키 없이 만들 수 있습니다).'); return; }
+    const base = reco.trim() ? reco : buildDraft({ student, exam, sc, items });
+    setBusy(true); setMsg('AI가 추천 정리를 쓰는 중… (30초~1분)');
+    try {
+      const res = await fetch(`${API_BASE}/api/jeongsi-picks/recommend`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok()}`, 'x-api-key': apiKey, 'x-ai-model': group, 'x-ai-submodel': model },
+        body: JSON.stringify({ draft: base }),
+      });
+      if (!(res.headers.get('content-type') || '').includes('text/event-stream')) { let j = null; try { j = await res.json(); } catch { /* */ } throw new Error(j?.message || `서버 응답 오류 (HTTP ${res.status})`); }
+      const reader = res.body.getReader(); const dec = new TextDecoder();
+      let buf = '', result = null;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split('\n'); buf = lines.pop();
+        for (const l of lines) if (l.startsWith('data: ')) { try { const o = JSON.parse(l.slice(6)); if (o.success !== undefined) result = o; } catch { /* */ } }
+      }
+      if (!result) throw new Error('서버 응답이 비었습니다 (연결 끊김)');
+      if (!result.success) throw new Error(result.message || 'AI 정리 실패');
+      setReco(result.text); setView('preview'); setMsg('AI가 다듬은 정리입니다 — 숫자는 후보 목록과 맞는지 확인하세요.');
+    } catch (e) { setMsg(e.message); } finally { setBusy(false); }
+  };
+  const toRecord = async () => {
+    if (!reco.trim()) { setMsg('먼저 «초안 만들기»로 정리 글을 만드세요.'); return; }
+    try {
+      const r = await fetch(`${API_BASE}/api/board/students/${student.id}/records`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok()}` },
+        body: JSON.stringify({ type: '정시 상담', title: `정시 지원 추천 (${exam || ''})`, content: reco }),
+      });
+      const j = await r.json(); if (!j.success) throw new Error(j.message || '저장 실패');
+      setMsg(`${student.name} 학생 기록에 «정시 상담 · 정시 지원 추천»으로 남겼습니다 (학생 관리 보드에서 보임).`);
+    } catch (e) { setMsg(e.message); }
+  };
+  return (
+    <details open={items.length > 0} style={{ ...box, borderColor: '#3b5b86' }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+        📌 {student.name} 지원 후보 {items.length}개 <span style={{ fontSize: 11.5, color: '#8b95a5', fontWeight: 400 }}>— 표의 ☆를 누르면 담기·빼기 · {status || '학생별로 자동 저장'}</span>
+      </summary>
+      {items.length === 0 && <div style={{ fontSize: 12.5, color: '#8b95a5', marginTop: 8 }}>아직 담은 학과가 없습니다. 아래 표에서 ☆를 눌러 담으세요.</div>}
+      {items.length > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 10, marginTop: 10 }}>
+          {groups.map(([g, label]) => {
+            const xs = items.filter((x) => (g ? x.kind !== 'college' && x.group === g : x.kind === 'college')).sort((a, b) => bandRank(a.band) - bandRank(b.band));
+            if (!xs.length && !g) return null;
+            return (
+              <div key={label} style={{ border: '1px solid #2a3140', borderRadius: 8, padding: 8 }}>
+                <div style={{ fontWeight: 800, marginBottom: 4 }}>{label} <span style={{ fontSize: 11.5, color: '#8b95a5', fontWeight: 400 }}>{xs.length}개</span></div>
+                {!xs.length && <div style={{ fontSize: 12, color: '#e0993f' }}>비어 있음</div>}
+                {xs.map((x) => (
+                  <div key={x.key} style={{ fontSize: 12.5, padding: '4px 0', borderTop: '1px solid #222a36' }}>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'baseline' }}>
+                      <b style={{ color: BAND_COLOR[x.band] || '#8b95a5', minWidth: 34 }}>{x.band || '-'}</b>
+                      <span style={{ flex: 1 }}>{x.univ} <b>{x.dept}</b> <span style={{ color: '#8b95a5', fontSize: 11 }}>{x.type}{x.diff != null ? ` · ${sg(x.diff)}` : ''}</span></span>
+                      <span style={{ fontSize: 11, whiteSpace: 'nowrap' }}><span style={{ color: '#3fb27f' }}>▲{x.pros.length}</span> <span style={{ color: '#e05b7a' }}>▼{x.cons.length}</span></span>
+                      <button type="button" title="후보에서 빼기" onClick={() => remove(x.key)} style={{ background: 'none', border: 0, color: '#e05b7a', cursor: 'pointer' }}>✕</button>
+                    </div>
+                    <input style={{ ...inp, width: '100%', fontSize: 11.5, padding: '3px 6px', marginTop: 3 }} placeholder="메모 (예: 학생 1지망, 기숙사 필요)" value={x.memo || ''} onChange={(e) => update(x.key, { memo: e.target.value })} />
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 12 }}>
+        <button className="btn" disabled={!items.length} onClick={draft}>📝 추천 정리 초안 만들기</button>
+        <button className="btn" disabled={!items.length || busy} onClick={polish}>{busy ? '⏳ 다듬는 중…' : '✨ AI로 다듬기'}</button>
+        <button className="btn" disabled={!reco.trim()} onClick={toRecord}>💾 학생 기록에 남기기</button>
+        {reco && <button className="btn" onClick={() => setView(view === 'edit' ? 'preview' : 'edit')}>{view === 'edit' ? '👁 미리보기' : '✏️ 고치기'}</button>}
+        {items.length > 0 && <button className="btn" onClick={() => { if (confirm(`${student.name} 학생의 후보 ${items.length}개를 모두 뺄까요?`)) clear(); }}>후보 비우기</button>}
+        <span style={{ fontSize: 12, color: '#8b95a5' }}>{msg}</span>
+      </div>
+      {reco && (view === 'edit'
+        ? <textarea rows={16} style={{ ...inp, width: '100%', marginTop: 10, fontSize: 12.5, lineHeight: 1.6, fontFamily: 'inherit' }} value={reco} onChange={(e) => setReco(e.target.value)} />
+        : <div style={{ marginTop: 10, fontSize: 13, lineHeight: 1.7 }} dangerouslySetInnerHTML={{ __html: mdPreview(reco) }} />)}
+      <div style={{ fontSize: 11, color: '#8b95a5', marginTop: 8 }}>
+        초안은 담은 학과의 판정·유불리 근거로만 만들고(규칙), «AI로 다듬기»는 설정의 AI 키로 그 초안을 상담용 글로 고칩니다 — 초안에 없는 숫자는 쓰지 않게 했지만 꼭 확인하세요. 후보와 정리 글은 이 학생에게 자동 저장되고, «학생 기록에 남기기»를 누르면 학생 관리 보드 기록에도 남습니다.
+      </div>
+    </details>
+  );
+}

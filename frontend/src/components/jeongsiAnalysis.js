@@ -213,7 +213,7 @@ export function analyzeRow(r, sc, mine, lookup) {
   else if (r.ch?.items?.length) cons.push('2027 반영 방법 변경 있음 — 작년 컷과 그대로 비교하기 어려움(«2027» 칸을 눌러 내용 확인)');
 
   // 한 줄 요약
-  const weakArea = cons.find((x) => /^(국어|수학|탐구)/.test(x));
+  const weakArea = cons.find((x) => /^(국어|수학|탐구\(.*?\)|탐구) 백분위/.test(x));
   const summary = r.diff == null ? ''
     : r.diff >= 0 && weakArea ? `평균은 컷보다 ${sign(r.diff)}이지만 ${weakArea.split(' — ')[0]}이 합격자보다 낮아 반영비율에 따라 흔들릴 수 있음`
       : r.diff < 0 && r.diff >= -6 && pros.length > cons.length ? `평균은 컷보다 ${sign(r.diff)}이지만 유리한 점이 더 많아 노려볼 만함`

@@ -11,6 +11,7 @@ import {
   upsertStudentByName, addFile, getFile, deleteFile, getFileStudentOwner,
   listPlacements, addPlacement, deletePlacement, getPlacementOwner,
   listExamScores, saveExamScores, deleteExamScores, getExamScoresOwner,
+  getJeongsiPicks, saveJeongsiPicks,
   listSuhaeng, getSuhaeng, createSuhaeng, deleteSuhaeng, getSuhaengOwner,
   setStudentCode, getStudentByCode, getStudentDossier,
   getStudentIdByCode, countStudentUploads, deleteStudentUpload,
@@ -2642,6 +2643,67 @@ app.delete('/api/board/exam-scores/:id', requireAuth, async (req, res) => {
     await deleteExamScores(Number(req.params.id));
     res.json({ success: true });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// ── 정시 지원 후보: 합격 판정·전문대 찾기에서 고른 학과 + 추천 정리 글 ──
+const PICK_STR = (v, n = 200) => String(v ?? '').slice(0, n);
+function cleanPick(x) {
+  const list = (a) => (Array.isArray(a) ? a.slice(0, 12).map((t) => PICK_STR(t, 300)) : []);
+  const n = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  return {
+    key: PICK_STR(x.key, 300), kind: x.kind === 'college' ? 'college' : 'univ',
+    univ: PICK_STR(x.univ, 80), dept: PICK_STR(x.dept, 120), type: PICK_STR(x.type, 120), group: PICK_STR(x.group, 4),
+    region: PICK_STR(x.region, 10), est: PICK_STR(x.est, 6), band: PICK_STR(x.band, 12), basis: PICK_STR(x.basis, 6),
+    diff: n(x.diff), cut: n(x.cut), avg: n(x.avg), min: n(x.min), rate: n(x.rate), recruit: n(x.recruit), my: n(x.my),
+    summary: PICK_STR(x.summary, 300), pros: list(x.pros), cons: list(x.cons), notes: list(x.notes),
+    chg: PICK_STR(x.chg, 300), memo: PICK_STR(x.memo, 500), addedAt: PICK_STR(x.addedAt, 30),
+  };
+}
+app.get('/api/board/students/:id/jeongsi-picks', requireAuth, async (req, res) => {
+  if (!dbEnabled()) return res.status(400).json({ success: false, message: 'DB 비활성 상태입니다' });
+  try {
+    if (!(await canEditStudent(req, Number(req.params.id)))) return res.status(403).json({ success: false, message: '권한 없음' });
+    res.json({ success: true, picks: await getJeongsiPicks(Number(req.params.id)) });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+app.put('/api/board/students/:id/jeongsi-picks', requireAuth, async (req, res) => {
+  if (!dbEnabled()) return res.status(400).json({ success: false, message: 'DB 비활성 상태입니다' });
+  try {
+    if (!(await canEditStudent(req, Number(req.params.id)))) return res.status(403).json({ success: false, message: '권한 없음' });
+    const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 60).map(cleanPick).filter((x) => x.key && x.univ) : [];
+    const picks = await saveJeongsiPicks(Number(req.params.id), { exam: PICK_STR(req.body?.exam, 60), items, reco: PICK_STR(req.body?.reco, 20000) });
+    res.json({ success: true, picks });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+// 추천 정리 — 고른 후보·학생 성적·규칙으로 만든 초안을 AI 가 상담용 글로 다듬는다(원장 AI 키, 저장은 하지 않음)
+app.post('/api/jeongsi-picks/recommend', requireAuth, async (req, res) => {
+  const aiModel = req.headers['x-ai-model'] || 'claude';
+  const submodel = req.headers['x-ai-submodel'] || aiModel;
+  const apiKey = req.headers['x-api-key'] || '';
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('X-Accel-Buffering', 'no');
+  const keepAlive = setInterval(() => { try { res.write(': keepalive\n\n'); } catch {} }, 8000);
+  const send = (obj) => { try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch {} };
+  const done = (obj) => { send(obj); clearInterval(keepAlive); res.end(); };
+  try {
+    if (!apiKey) return done({ success: false, message: 'AI로 다듬으려면 설정에서 지금 고른 AI의 키를 등록해 주세요 (규칙 초안은 키 없이 만들 수 있습니다)' });
+    const draft = PICK_STR(req.body?.draft, 30000);
+    if (!draft.trim()) return done({ success: false, message: '먼저 후보를 담고 «초안 만들기»를 눌러 주세요' });
+    const systemPrompt = [
+      '너는 한국 대입 정시 컨설턴트다. 원장이 학생·학부모 상담에 쓸 «정시 지원 추천 정리»를 쓴다.',
+      '규칙:',
+      '- 아래 초안에 있는 숫자·대학·학과·유불리 근거만 쓴다. 초안에 없는 입결·합격 가능성·대학 정보를 지어내지 않는다.',
+      '- 가·나·다군별로 «추천 순서»와 이유를 정리한다: 각 군에서 1순위(주력)·2순위(대안)를 고르고, 왜 그 학과인지 유리한 점과 조심할 점을 한두 줄로.',
+      '- 군 사이 균형(안정·적정·소신 배분)을 평가하고, 빠진 군이나 모두 상향인 군이 있으면 분명히 짚는다.',
+      '- 2027 반영 방법 변경·모집군 이동이 있는 학과는 «모집요강 확인»을 붙인다.',
+      '- 마지막에 «상담 때 학생에게 할 말» 3~5줄(쉬운 말, 존댓말)과 «원서 전 확인할 것» 목록.',
+      '- 합격 보장·확정 표현(«무조건», «확실히 합격») 금지. 마크다운으로, 표는 군별 요약 한 개만.',
+    ].join('\n');
+    const text = await callAIModel({ aiModel, submodel, apiKey, systemPrompt, userMsg: draft, maxTokens: 6000 });
+    if (!String(text || '').trim()) return done({ success: false, message: 'AI 응답이 비었습니다 — 다른 모델로 다시 시도해 주세요' });
+    done({ success: true, text });
+  } catch (e) { done({ success: false, message: e.message }); }
 });
 
 // 입결 콘솔 배치 기록 조회 / 추가 / 삭제

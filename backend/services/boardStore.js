@@ -334,3 +334,17 @@ export async function getRecordOwner(recordId) {
     `SELECT s.owner_id FROM ef_records r JOIN ef_students s ON s.id = r.student_id WHERE r.id = $1`, [recordId]);
   return rows[0]?.owner_id ?? null;
 }
+
+// ── 정시 지원 후보(학생당 한 줄) ──
+export async function getJeongsiPicks(studentId) {
+  const { rows } = await getPool().query(`SELECT exam, items, reco, updated_at FROM ef_jeongsi_picks WHERE student_id = $1`, [studentId]);
+  return rows[0] || { exam: '', items: [], reco: '', updated_at: null };
+}
+export async function saveJeongsiPicks(studentId, { exam = '', items = [], reco = '' }) {
+  const { rows } = await getPool().query(
+    `INSERT INTO ef_jeongsi_picks (student_id, exam, items, reco) VALUES ($1,$2,$3::jsonb,$4)
+     ON CONFLICT (student_id) DO UPDATE SET exam = EXCLUDED.exam, items = EXCLUDED.items, reco = EXCLUDED.reco, updated_at = now()
+     RETURNING exam, items, reco, updated_at`,
+    [studentId, exam, JSON.stringify(items), reco]);
+  return rows[0];
+}
