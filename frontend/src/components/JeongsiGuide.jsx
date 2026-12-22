@@ -192,6 +192,19 @@ function PlanTab({ g, plan, setPlan, student, setStudent, picks }) {
     const same = cur.univ === x.univ && cur.unit === x.dept;
     return { ...cur, univ: x.univ, unit: x.dept, pickKey: x.key, cut: same ? cur.cut : '', mine: same ? cur.mine : '', memo: x.memo || (same ? cur.memo : '') || '' };
   };
+  // 🏫 전문대 — 군 제한이 없어 여러 곳을 한 칸에 모은다(plan.college = [{ pickKey, univ, dept, type, memo }])
+  const collegePicks = (picks?.items || []).filter((x) => x.kind === 'college').sort((a, b) => bandRank(a.band) - bandRank(b.band));
+  const college = Array.isArray(plan.college) ? plan.college : [];
+  const setCollege = (xs) => setPlan({ ...plan, college: xs });
+  const collegeRow = (x) => ({ pickKey: x.key, univ: x.univ, dept: x.dept, type: x.type, memo: x.memo || '' });
+  const addCollege = (key) => { const x = collegePicks.find((p) => p.key === key); if (x && !college.some((c) => c.pickKey === key)) setCollege([...college, collegeRow(x)]); };
+  const addAllCollege = () => {
+    const add = collegePicks.filter((x) => !college.some((c) => c.pickKey === x.key)).map(collegeRow);
+    setCollege([...college, ...add]);
+    setMsg(add.length ? `담은 전문대 후보 ${add.length}곳을 불러왔습니다.` : '새로 불러올 전문대 후보가 없습니다.');
+  };
+  const collegeLines = college.map((c) => ({ c, pick: collegePicks.find((p) => p.key === c.pickKey) || null }));
+  const cg = (p) => (p ? [p.basis && `${p.basis} 기준`, p.my != null && `내 ${p.my}등급`, p.avg != null && `합격자 평균 ${p.avg}`, p.min != null && `최저 ${p.min}`].filter(Boolean).join(' · ') : '');
   const loadPick = (gr, key) => { const x = pickList(gr).find((p) => p.key === key); if (x) setPlan({ ...plan, [gr]: fromPick(gr, x) }); };
   const fillMains = () => {
     const next = { ...plan }; const filled = [];
@@ -216,7 +229,10 @@ function PlanTab({ g, plan, setPlan, student, setStudent, picks }) {
       `# 정시 가·나·다군 조합 (${new Date().toLocaleDateString('ko-KR')})`,
       '', '| 군 | 대학 | 모집단위 | 유웨이 지원가능점수 | 내 환산점수 | 차이 | 진단 | 어디가 판정(작년 70%컷) | 메모 |', '|---|---|---|---|---|---|---|---|---|',
       ...lines.map(({ gr, x, diff, v, pick }) => `| ${gr}군 | ${x.univ || ''} | ${x.unit || ''} | ${x.cut || ''} | ${x.mine || ''} | ${diff ?? ''} | ${v?.t || ''} | ${pick ? `${pick.band}${pick.diff != null ? ` (${pick.diff > 0 ? '+' : ''}${pick.diff})` : ''}` : ''} | ${(x.memo || '').replace(/\|/g, '/')} |`),
+      ...(collegeLines.length ? ['', '## 전문대 (군 제한 없음)', '| 대학 | 학과 | 전형 | 판정 | 작년 합격자 등급과 비교 | 메모 |', '|---|---|---|---|---|---|',
+        ...collegeLines.map(({ c, pick }) => `| ${c.univ} | ${c.dept} | ${c.type || ''} | ${pick?.band || ''} | ${cg(pick)} | ${(c.memo || '').replace(/\|/g, '/')} |`)] : []),
       '', '## 확인할 변경 사항', ...lines.flatMap(({ gr, warns }) => warns.map((w) => `- ${gr}군 · ${w.title}: ${w.text}`)),
+      ...collegeLines.filter(({ pick }) => pick?.chg).map(({ c, pick }) => `- 전문대 · ${c.univ} ${c.dept}: ${pick.chg}`),
       '', '※ 진단 구간은 유웨이 지원가능점수와의 차이로 단순 구분(차이 0 이상 / −3 이내 / 그 아래). 원서 마감까지 지원가능점수가 바뀌므로 다시 확인.',
     ].join('\n');
     try {
@@ -272,6 +288,41 @@ function PlanTab({ g, plan, setPlan, student, setStudent, picks }) {
           </div>
         ))}
       </div>
+      {(student || college.length > 0) && (
+        <div style={{ ...box }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
+            <span style={{ fontSize: 18, fontWeight: 800 }}>🏫 전문대</span>
+            <span style={{ fontSize: 12, color: '#8b95a5' }}>전문대 정시는 가·나·다군 제한 없이 여러 곳 지원할 수 있어 한 칸에 모읍니다.</span>
+          </div>
+          {student && (collegePicks.length ? (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+              <select style={{ ...inp, minWidth: 320 }} value="" onChange={(e) => addCollege(e.target.value)}>
+                <option value="">📌 담은 전문대 후보에서 불러오기 ({collegePicks.length}개)</option>
+                {collegePicks.map((p) => <option key={p.key} value={p.key} disabled={college.some((c) => c.pickKey === p.key)}>{p.band || '-'} · {p.univ} {p.dept} · {p.type}{p.basis ? ` · ${p.basis}` : ''}</option>)}
+              </select>
+              <button className="btn" onClick={addAllCollege}>📌 담은 전문대 후보 모두 불러오기</button>
+            </div>
+          ) : <div style={{ fontSize: 11.5, color: '#8b95a5', marginBottom: 8 }}>📌 담은 전문대 후보 없음 — «전문대 찾기» 탭에서 ☆로 담으면 여기서 불러옵니다</div>)}
+          {collegeLines.length > 0 && (
+            <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 12.5 }}>
+              <thead><tr>{['판정', '대학', '학과', '전형', '작년 합격자 등급과 비교', '2027 확인', '메모', ''].map((h) => <th key={h} style={{ textAlign: 'left', padding: '5px 6px', borderBottom: '1px solid #2a3140', fontSize: 12, whiteSpace: 'nowrap' }}>{h}</th>)}</tr></thead>
+              <tbody>{collegeLines.map(({ c, pick }, i) => (
+                <tr key={c.pickKey || i} style={{ borderBottom: '1px solid #222a36' }}>
+                  <td style={{ padding: '5px 6px', fontWeight: 700, color: BAND_COLOR[pick?.band] || '#8b95a5', whiteSpace: 'nowrap' }}>{pick?.band || '-'}</td>
+                  <td style={{ padding: '5px 6px' }}>{c.univ}</td>
+                  <td style={{ padding: '5px 6px' }}>{c.dept}</td>
+                  <td style={{ padding: '5px 6px', color: '#8b95a5' }}>{c.type}</td>
+                  <td style={{ padding: '5px 6px' }}>{cg(pick) || <span style={{ color: '#8b95a5' }}>후보에서 빠진 학과</span>}
+                    {pick && <span style={{ marginLeft: 6, whiteSpace: 'nowrap' }}><span style={{ color: '#3fb27f' }}>▲{pick.pros.length}</span> <span style={{ color: '#e05b7a' }}>▼{pick.cons.length}</span></span>}</td>
+                  <td style={{ padding: '5px 6px', color: '#e0993f' }}>{pick?.chg || ''}</td>
+                  <td style={{ padding: '5px 6px', minWidth: 160 }}><input style={{ ...inp, width: '100%', padding: '3px 6px' }} value={c.memo || ''} onChange={(e) => setCollege(college.map((y, j) => (j === i ? { ...y, memo: e.target.value } : y)))} /></td>
+                  <td style={{ padding: '5px 6px' }}><button type="button" title="조합에서 빼기" onClick={() => setCollege(college.filter((_, j) => j !== i))} style={{ background: 'none', border: 0, color: '#e05b7a', cursor: 'pointer' }}>✕</button></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      )}
       <div style={{ ...box, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <StudentPicker value={student} onChange={(s) => setStudent(s ? { id: s.id, name: s.name, school: s.school || '' } : null)} style={inp} />
         <button className="btn" onClick={save}>학생 기록에 저장</button>
