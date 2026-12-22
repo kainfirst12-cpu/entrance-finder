@@ -198,6 +198,18 @@ export async function initDb() {
       );
     `);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_ef_placements_student ON ef_placements(student_id);`);
+    // 정시 가이드 — 학생별 시험 성적(수능·모의고사). scores = 정시 가이드 입력칸 값 그대로(표준점수·원점수·백분위·등급)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS ef_exam_scores (
+        id         SERIAL PRIMARY KEY,
+        student_id INTEGER REFERENCES ef_students(id) ON DELETE CASCADE,
+        exam       TEXT NOT NULL,
+        scores     JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (student_id, exam)
+      );
+    `);
     // 수행평가 아카이브 — 업로드 자료의 AI 정리본을 분야·주제·학교별로 보관
     await pool.query(`
       CREATE TABLE IF NOT EXISTS ef_suhaeng (

@@ -119,8 +119,37 @@ const ChangeBadge = ({ ch, open, onClick }) => {
   );
 };
 
-export function UnivPredictTab({ sc, setSc, onAuthError, sections }) {
+// 판정 결과를 학생 기록(«정시 상담»)으로 남길 글 — 군별 구간 수 + 군마다 적정·소신·상향 후보 5개씩
+function predictRecord({ student, exam, sc, mine, base, f }) {
+  const groups = ['가', '나', '다'];
+  const cnt = (g, bl) => base.filter((r) => r.group === g && r.b?.label === bl).length;
+  const filt = [f.region && `지역 ${f.region}`, f.q && `검색 «${f.q}»`, f.near && `내 점수 ±${f.near}`, f.chg && '2027 변경 필터'].filter(Boolean).join(', ');
+  const lines = [
+    `# 정시 4년제 합격 판정 — ${exam || '시험 이름 없음'} (${new Date().toLocaleDateString('ko-KR')})`, '',
+    `- 학생: ${student.name}${student.school ? ` (${student.school})` : ''}`,
+    `- 백분위: 국어 ${sc.kPct} · 수학 ${sc.mPct} · 탐구 평균 ${sc.tPct} → 국수탐 평균 **${fmt(mine, 2)}**`,
+    filt ? `- 거른 조건: ${filt}` : '- 거른 조건: 없음', '',
+    `| 군 | ${BANDS.map((b) => b.label).join(' | ')} |`, `|---|${BANDS.map(() => '---').join('|')}|`,
+    ...groups.map((g) => `| ${g}군 | ${BANDS.map((b) => cnt(g, b.label)).join(' | ')} |`), '',
+  ];
+  for (const g of groups) {
+    // 구간마다 5개씩 — 70%컷 순으로만 자르면 상향(컷 높은 학과)이 15개를 다 차지한다. 구간 안에서는 차이가 큰(가능성 높은) 순
+    const pickList = ['적정', '소신', '상향'].flatMap((bl) => base.filter((r) => r.group === g && r.b?.label === bl).sort((x, y) => y.diff - x.diff).slice(0, 5));
+    if (!pickList.length) continue;
+    lines.push(`## ${g}군 후보 (적정·소신·상향 구간마다 가능성 높은 순 5개씩)`, '', '| 판정 | 대학 | 모집단위 | 전형 | 작년 70%컷 | 차이 | 2027 변경 |', '|---|---|---|---|---|---|---|');
+    for (const r of pickList) {
+      const chg = r.ch?.items?.length ? (r.ch.move ? `군 이동 ${r.ch.move.from}→${r.ch.move.to}` : '있음') : '';
+      lines.push(`| ${r.b.label} | ${r.univ} | ${r.dept} | ${r.type || ''} | ${fmt(r.pct70)} | ${r.diff > 0 ? '+' : ''}${fmt(r.diff)} | ${chg} |`);
+    }
+    lines.push('');
+  }
+  lines.push('※ 학생 국수탐 백분위 평균과 작년(2026) 정시 70%컷의 차이로만 나눈 참고용입니다(안정 +3↑ · 적정 0~+3 · 소신 −3~0 · 상향 −6~−3). 대학 환산식·가산점·영어·한국사·올해 모집 변화 미반영.');
+  return lines.join('\n');
+}
+
+export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam }) {
   const d = useIpgyeol(onAuthError);
+  const [saveMsg, setSaveMsg] = useState('');
   const [f, setF] = useState({ group: '', region: '', q: '', band: '', near: '8', chg: '' });
   const [opened, setOpened] = useState(() => new Set());
   const changesFor = useMemo(() => (sections?.length ? buildChangeIndex(sections) : null), [sections]);
@@ -192,6 +221,21 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections }) {
           실기/실적위주 전형 {nPractical}개 학과는 실기 점수 비중이 커서 판정하지 않고 «실기 반영»으로만 표시합니다(«내 점수 ±» 칸을 비우면 목록에 보입니다). 출처: {d.univ.source}
         </div>
       </div>
+      {ready && student && (
+        <div style={{ ...box, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button className="btn" style={{ fontWeight: 700 }} onClick={async () => {
+            try {
+              const r = await fetch(`${API_BASE}/api/board/students/${student.id}/records`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('ef_token')}` },
+                body: JSON.stringify({ type: '정시 상담', title: `4년제 합격 판정 — ${exam || ''}`.trim(), content: predictRecord({ student, exam, sc, mine, base, f }) }),
+              });
+              const j = await r.json(); if (!j.success) throw new Error(j.message || '저장 실패');
+              setSaveMsg(`${student.name} 학생 기록에 «정시 상담»으로 저장했습니다 (학생 관리 보드에서 보임).`);
+            } catch (e) { setSaveMsg(e.message); }
+          }}>📝 {student.name} 판정 결과를 학생 기록에 저장</button>
+          <span style={{ fontSize: 12, color: '#8b95a5' }}>{saveMsg || '군별 구간 수와 군마다 적정·소신·상향 후보 5개씩(지금 거른 조건 그대로)을 기록으로 남깁니다.'}</span>
+        </div>
+      )}
       {ready && (
         <ChanceTable title={`합격 가능성 표 — 국수탐 평균 ${fmt(mine, 2)} 기준`} bands={BANDS}
           rowsDef={[{ key: '가', label: '가군' }, { key: '나', label: '나군' }, { key: '다', label: '다군' }]}

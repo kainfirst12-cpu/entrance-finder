@@ -10,6 +10,7 @@ import {
   addGrade, deleteGrade, addRecord, updateRecord, deleteRecord, listTeachers, getGradeOwner, getRecordOwner,
   upsertStudentByName, addFile, getFile, deleteFile, getFileStudentOwner,
   listPlacements, addPlacement, deletePlacement, getPlacementOwner,
+  listExamScores, saveExamScores, deleteExamScores, getExamScoresOwner,
   listSuhaeng, getSuhaeng, createSuhaeng, deleteSuhaeng, getSuhaengOwner,
   setStudentCode, getStudentByCode, getStudentDossier,
   getStudentIdByCode, countStudentUploads, deleteStudentUpload,
@@ -2510,6 +2511,38 @@ app.delete('/api/board/records/:id', requireAuth, async (req, res) => {
     const owner = await getRecordOwner(Number(req.params.id));
     if (req.user.role !== 'admin' && owner !== req.user.userId) return res.status(403).json({ success: false, message: '권한 없음' });
     await deleteRecord(Number(req.params.id));
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+
+// 정시 가이드 — 학생별 수능·모의고사 성적 조회 / 저장(시험 이름 같으면 덮어씀) / 삭제
+const EXAM_SCORE_KEYS = ['kor', 'math', 'engRaw', 'hisRaw', 'inq1', 'inq1Score', 'inq2', 'inq2Score', 'kPct', 'mPct', 'tPct', 'eng', 'cgSn', 'cgHs'];
+app.get('/api/board/students/:id/exam-scores', requireAuth, async (req, res) => {
+  if (!dbEnabled()) return res.status(400).json({ success: false, message: 'DB 비활성 상태입니다' });
+  try {
+    if (!(await canEditStudent(req, Number(req.params.id)))) return res.status(403).json({ success: false, message: '권한 없음' });
+    res.json({ success: true, exams: await listExamScores(Number(req.params.id)) });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+app.put('/api/board/students/:id/exam-scores', requireAuth, async (req, res) => {
+  if (!dbEnabled()) return res.status(400).json({ success: false, message: 'DB 비활성 상태입니다' });
+  try {
+    if (!(await canEditStudent(req, Number(req.params.id)))) return res.status(403).json({ success: false, message: '권한 없음' });
+    const exam = String(req.body?.exam || '').trim().slice(0, 60);
+    if (!exam) return res.status(400).json({ success: false, message: '시험 이름을 넣어 주세요' });
+    const src = req.body?.scores || {};
+    const scores = {};
+    for (const k of EXAM_SCORE_KEYS) if (src[k] != null && String(src[k]).trim() !== '') scores[k] = String(src[k]).trim().slice(0, 40);
+    if (!Object.keys(scores).length) return res.status(400).json({ success: false, message: '저장할 점수가 없습니다' });
+    res.json({ success: true, exam: await saveExamScores(Number(req.params.id), exam, scores) });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+app.delete('/api/board/exam-scores/:id', requireAuth, async (req, res) => {
+  try {
+    const owner = await getExamScoresOwner(Number(req.params.id));
+    if (owner == null) return res.status(404).json({ success: false, message: '성적 없음' });
+    if (req.user.role !== 'admin' && owner !== req.user.userId) return res.status(403).json({ success: false, message: '권한 없음' });
+    await deleteExamScores(Number(req.params.id));
     res.json({ success: true });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });

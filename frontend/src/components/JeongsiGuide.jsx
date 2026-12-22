@@ -4,6 +4,7 @@ import { mdPreview } from '../mdPreview';
 import StudentPicker from './StudentPicker';
 import { ScoreTab } from './JeongsiScore';
 import { UnivPredictTab, CollegeTab } from './JeongsiPredict';
+import JeongsiStudentBar from './JeongsiStudentBar';
 
 // 🎯 정시 가이드 — 패스파인더(관리자 로그인) 전용. 서버 /api/jeongsi/guide 도 requireAdmin.
 // 자료: 유웨이 2027 정시 지원전략 자료집(실채점) 표·요약 + 유웨이 입시매니저 분석자료 요약 (backend/data/jeongsi-2027).
@@ -180,8 +181,7 @@ function warningsFor(g, univ, unit) {
   }
   return out.slice(0, 8);
 }
-function PlanTab({ g, plan, setPlan }) {
-  const [student, setStudent] = useState(null);
+function PlanTab({ g, plan, setPlan, student, setStudent }) {
   const [msg, setMsg] = useState('');
   const upd = (gr, k, v) => setPlan({ ...plan, [gr]: { ...(plan[gr] || {}), [k]: v } });
   const lines = GROUPS.map((gr) => {
@@ -235,7 +235,7 @@ function PlanTab({ g, plan, setPlan }) {
         ))}
       </div>
       <div style={{ ...box, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <StudentPicker value={student} onChange={setStudent} style={inp} />
+        <StudentPicker value={student} onChange={(s) => setStudent(s ? { id: s.id, name: s.name, school: s.school || '' } : null)} style={inp} />
         <button className="btn" onClick={save}>학생 기록에 저장</button>
         <button className="btn" onClick={() => { if (confirm('세 군 입력을 모두 지울까요?')) setPlan({}); }}>비우기</button>
         <span style={{ fontSize: 12, color: '#8b95a5' }}>{msg}</span>
@@ -252,7 +252,10 @@ export default function JeongsiGuide({ onAuthError }) {
   const [saved] = useState(() => { try { return JSON.parse(localStorage.getItem(PLAN_KEY)) || {}; } catch { return {}; } });
   const [sc, setSc] = useState(saved.sc || {});
   const [plan, setPlan] = useState(saved.plan || {});
-  useEffect(() => { try { localStorage.setItem(PLAN_KEY, JSON.stringify({ sc, plan })); } catch { /* 저장소 막힘 */ } }, [sc, plan]);
+  // 지금 보고 있는 학생·시험(학생 줄에서 고름) — 새로고침해도 이어서 본다
+  const [student, setStudent] = useState(saved.student || null);
+  const [exam, setExam] = useState(saved.exam || '2027 수능');
+  useEffect(() => { try { localStorage.setItem(PLAN_KEY, JSON.stringify({ sc, plan, student, exam })); } catch { /* 저장소 막힘 */ } }, [sc, plan, student, exam]);
 
   useEffect(() => {
     fetch(`${API_BASE}/api/jeongsi/guide`, { headers: { Authorization: `Bearer ${localStorage.getItem('ef_token')}` } })
@@ -287,11 +290,14 @@ export default function JeongsiGuide({ onAuthError }) {
         </details>
       ))}
 
+      {['score', 'reflect', 'predict', 'college', 'plan'].includes(tab) && (
+        <JeongsiStudentBar student={student} setStudent={setStudent} exam={exam} setExam={setExam} sc={sc} setSc={setSc} />
+      )}
       {tab === 'score' && <ScoreTab g={g} sc={sc} setSc={setSc} />}
       {tab === 'reflect' && <ReflectTab g={g} sc={sc} setSc={setSc} />}
-      {tab === 'predict' && <UnivPredictTab sc={sc} setSc={setSc} onAuthError={onAuthError} sections={g?.sections} />}
+      {tab === 'predict' && <UnivPredictTab sc={sc} setSc={setSc} onAuthError={onAuthError} sections={g?.sections} student={student} exam={exam} />}
       {tab === 'college' && <CollegeTab sc={sc} setSc={setSc} onAuthError={onAuthError} />}
-      {tab === 'plan' && <PlanTab g={g} plan={plan} setPlan={setPlan} />}
+      {tab === 'plan' && <PlanTab g={g} plan={plan} setPlan={setPlan} student={student} setStudent={setStudent} />}
 
       {['changes', 'special', 'all'].includes(tab) && (
         <div style={{ ...box, display: 'flex', gap: 8, alignItems: 'center' }}>

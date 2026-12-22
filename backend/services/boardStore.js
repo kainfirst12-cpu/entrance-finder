@@ -185,6 +185,30 @@ export async function getPlacementOwner(placementId) {
   return rows[0]?.owner_id ?? null;
 }
 
+// ── 정시 가이드 학생 시험 성적(수능·모의고사) ─────────────
+// 시험 이름(예: «2027 수능», «2026-09 모평»)마다 한 벌. 같은 이름으로 다시 저장하면 덮어쓴다.
+export async function listExamScores(studentId) {
+  const { rows } = await getPool().query(
+    `SELECT id, exam, scores, created_at, updated_at FROM ef_exam_scores WHERE student_id = $1 ORDER BY updated_at DESC`, [studentId]);
+  return rows;
+}
+export async function saveExamScores(studentId, exam, scores = {}) {
+  const { rows } = await getPool().query(
+    `INSERT INTO ef_exam_scores (student_id, exam, scores) VALUES ($1,$2,$3::jsonb)
+     ON CONFLICT (student_id, exam) DO UPDATE SET scores = EXCLUDED.scores, updated_at = now()
+     RETURNING id, exam, scores, created_at, updated_at`,
+    [studentId, exam, JSON.stringify(scores)]);
+  return rows[0];
+}
+export async function deleteExamScores(id) {
+  await getPool().query(`DELETE FROM ef_exam_scores WHERE id = $1`, [id]);
+}
+export async function getExamScoresOwner(id) {
+  const { rows } = await getPool().query(
+    `SELECT s.owner_id FROM ef_exam_scores e JOIN ef_students s ON s.id = e.student_id WHERE e.id = $1`, [id]);
+  return rows[0]?.owner_id ?? null;
+}
+
 // ── 수행평가 아카이브 ──────────────────────────────────
 export async function listSuhaeng(ownerId, { q, school, subject } = {}) {
   const where = ['owner_id = $1'], params = [ownerId];
