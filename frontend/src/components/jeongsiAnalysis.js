@@ -12,7 +12,7 @@ const sign = (x) => `${x > 0 ? '+' : ''}${r1(x)}`;
 // 그 밖의 국립: 교육대학교, 이름에 «국립», 인천대(국립대학법인)·한국교원대.
 export function estType(r) {
   const name = r.univ || '';
-  if (/서울시립대/.test(name)) return '공립';
+  if (/서울시립대|도립/.test(name)) return '공립';
   const code = Number(r.unvCd);
   if ((code && code <= 39) || /교육대학교/.test(name) || /국립/.test(name) || /^(인천대학교|한국교원대학교)/.test(name)) return '국립';
   return '사립';
@@ -220,4 +220,63 @@ export function analyzeRow(r, sc, mine, lookup) {
         : r.diff >= 0 ? `평균이 컷보다 ${sign(r.diff)} — ${cons.length ? '불리한 점을 확인하고 지원' : '눈에 띄는 불리한 점 없음'}`
           : `평균이 컷보다 ${sign(r.diff)} — ${pros.length ? '유리한 점이 있으나 상향 지원' : '불리'}`;
   return { pros, cons, notes, adj, summary };
+}
+
+// ── 전문대 학과 하나 분석 ──
+// 근거: 전문대학포털 2026 정시 결과(합격자 평균·최저 등급, 모집, 경쟁률) + 2027 전형방법(반영비율·수업연한, row.m27)
+// my = 이 학과 기준(수능/학생부)에 맞는 학생 등급, other = 다른 쪽 등급
+const RATIO_NAME = { record: '학생부', exam: '수능', interview: '면접', practical: '실기', doc: '서류', etc: '기타' };
+export function analyzeCollegeRow(r, mySn, myHs) {
+  const pros = [], cons = [], notes = [];
+  const my = r.basis === '수능' ? mySn : myHs;
+  const g = (x) => `${r1(x)}등급`;
+  if (r.unit !== '등급') notes.push(`작년 결과를 등급이 아닌 ${r.unit}(으)로 공개 — 평균 ${r.avg ?? '-'} · 최저 ${r.min ?? '-'}, 등급 비교는 못 함`);
+  else if (my == null) notes.push(`이 학과는 작년 «${r.basis}» 등급으로 뽑음 — 학생 ${r.basis} 평균 등급을 넣으면 비교됩니다`);
+  else {
+    // 등급은 숫자가 작을수록 좋다 → (합격선 − 내 등급) > 0 이면 내가 더 좋음
+    if (r.avg != null) {
+      const d = r.avg - my;
+      if (d >= 0) pros.push(`${r.basis} ${g(my)} — 합격자 평균 ${g(r.avg)}보다 ${r1(d)}등급 좋음`);
+      else (r.min != null && my <= r.min ? notes : cons).push(`${r.basis} ${g(my)} — 합격자 평균 ${g(r.avg)}보다 ${r1(-d)}등급 낮음`);
+    }
+    if (r.min != null) {
+      const d = r.min - my;
+      if (d >= 0) pros.push(`합격자 최저 ${g(r.min)}보다 ${r1(d)}등급 여유`);
+      else cons.push(`합격자 최저 ${g(r.min)}보다 ${r1(-d)}등급 낮음${-d <= 0.5 ? ' — 근소한 차이라 추가합격으로 닿을 수 있음' : ''}`);
+    }
+    if (r.avg != null && r.min != null && r.min - r.avg >= 2) notes.push(`합격자 평균(${g(r.avg)})·최저(${g(r.min)}) 차이 ${r1(r.min - r.avg)}등급 — 추가합격으로 합격선이 많이 내려간 학과`);
+  }
+  // 2027 반영 방법
+  const w = r.m27?.w;
+  if (w) {
+    const txt = Object.entries(w).map(([k, v]) => `${RATIO_NAME[k]} ${v}`).join(' + ');
+    const basisKey = r.basis === '수능' ? 'exam' : 'record';
+    const soft = ['interview', 'practical', 'doc', 'etc'].reduce((t, k) => t + (w[k] || 0), 0);
+    if ((w[basisKey] || 0) >= 100) pros.push(`2027 반영 «${txt}» — ${r.basis} 등급만으로 뽑아 작년 비교가 그대로 맞음`);
+    else if (!w[basisKey]) {
+      const otherKey = basisKey === 'exam' ? 'record' : 'exam';
+      const otherName = otherKey === 'exam' ? '수능' : '학생부';
+      const otherMy = otherKey === 'exam' ? mySn : myHs;
+      cons.push(`2027 반영 «${txt}» — 작년엔 ${r.basis}로 뽑았지만 올해는 ${r.basis}을(를) 안 봄${w[otherKey] ? `, ${otherName} 등급${otherMy != null ? `(학생 ${g(otherMy)})` : ''}으로 다시 판단해야 함` : ''}`);
+    } else if (soft >= 30) cons.push(`2027 반영 «${txt}» — 면접·실기·서류 등이 ${soft}%라 등급만으로 판단하기 어려움`);
+    else notes.push(`2027 반영 «${txt}»`);
+    if (w.interview) notes.push(`면접 ${w.interview}% — 면접 준비가 결과를 바꿀 수 있음`);
+    if (w.practical) notes.push(`실기 ${w.practical}% — 실기 준비 필요`);
+  }
+  if (r.m27?.years && r.m27.years !== 2) notes.push(`수업연한 ${r.m27.years}년제`);
+  // 작년 모집 상황
+  if (r.rate != null) {
+    if (r.rate < 1) pros.push(`경쟁률 ${r.rate}:1 — 작년 미달(지원자보다 자리가 많았음)`);
+    else if (r.rate < 2) pros.push(`경쟁률 ${r.rate}:1 — 지원이 적었던 학과`);
+    else if (r.rate >= 6) cons.push(`경쟁률 ${r.rate}:1 — 지원이 몰린 학과`);
+  }
+  if (r.quota != null && r.quota > 0 && r.quota <= 5) notes.push(`정시 모집 ${r.quota}명 — 인원이 적어 해마다 합격선이 크게 흔들림`);
+  if (r.dayNight === '야간') notes.push('야간 과정');
+  const chg = r.chg2027?.find((c) => c.strong && c.title !== '전형요소별 반영비율 변경');
+  if (chg) cons.push(`${chg.title}: ${chg.text}`);
+  const summary = !r.b ? (pros.length || cons.length ? `유리 ${pros.length} · 불리 ${cons.length}` : '등급 비교 불가 — 아래 참고')
+    : r.b.order <= 1 ? (cons.length ? `${r.b.label} — 단, 불리한 점 ${cons.length}개 확인` : `${r.b.label} — 눈에 띄는 불리한 점 없음`)
+      : r.b.order === 2 ? `최저 근처 — ${pros.length > cons.length ? '유리한 점이 더 많아 노려볼 만함' : '추가합격을 기대해야 하는 상향'}`
+        : `최저 밖 — ${pros.length ? '유리한 점이 있으나 상향' : '불리'}`;
+  return { pros, cons, notes, summary };
 }

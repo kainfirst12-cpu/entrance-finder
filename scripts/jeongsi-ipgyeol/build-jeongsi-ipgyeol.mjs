@@ -160,7 +160,16 @@ function buildCollege() {
       if (m26.find(r.univ, r.dept).rows.some((m) => sameType(r.type, m))) compared++;
       const c = collegeChanges(r, m26, m27);
       if (c.length) r.chg2027 = c;
+      // «왜?» 분석용: 2027 이 학과·전형의 반영비율(학생부·수능·면접·실기·서류·기타 %)과 수업연한.
+      // 같은 학과·전형이 여러 줄이면 첫 줄(주·야간 따로 적힌 경우 반영비율은 같다).
+      const m = m27.find(r.univ, r.dept).rows.find((x) => sameType(r.type, x));
+      if (m) {
+        const w = {};
+        for (const [k] of RATIO) { const v = num(m[k]); if (v) w[k] = v; }
+        r.m27 = { w, years: num(m.years) };
+      }
     }
+    console.log(`  2027 반영비율 붙은 행 ${rows.filter((r) => r.m27).length}`);
     const n = (t) => rows.filter((r) => r.chg2027?.some((c) => c.title === t)).length;
     console.log(`  ${Number(raw.year) + 1} 변경: 비교한 행 ${compared} · 반영비율 ${n("전형요소별 반영비율 변경")} · 모집인원 ${n("정시 모집인원 변경")} · 학과 이름 ${n("학과 이름 변경")} · 정시 모집 없음/다른 전형만 ${n("2027 정시 모집")}`);
   } else console.warn(`  전형방법 비교 자료 없음 — scrape-procollege-method.mjs ${raw.year}·${Number(raw.year) + 1} 먼저`);
