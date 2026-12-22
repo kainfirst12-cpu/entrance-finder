@@ -86,10 +86,15 @@ export function admitProb(score, r, ch) {
 }
 export function collegeProb(my, r) {
   if (my == null || r.unit !== '등급' || (r.avg == null && r.min == null)) return null;
-  if (r.rate != null && r.rate < 1) return clampP(0.92);
+  // 2027 에 이 기준(수능/학생부)을 아예 안 보면 작년 등급으로 % 를 낼 수 없다
+  const w = r.m27?.w;
+  if (w && Object.keys(w).length && !w[r.basis === '수능' ? 'exam' : 'record']) return null;
+  // 작년 미달(지원자 < 자리) — 최저 등급 근처까지는 거의 붙었다. 최저보다 많이 나쁘면 그만큼 낮춘다.
+  if (r.rate != null && r.rate > 0 && r.rate < 1) return clampP(r.min == null || my <= r.min + 1 ? 0.92 : 0.92 - 0.25 * (my - r.min - 1));
   const avg = r.avg ?? r.min - 1, min = r.min ?? r.avg + 1;
-  const sigma = Math.min(2.5, Math.max(0.3, (min - avg) / 1.645));
-  const tau = Math.sqrt((0.6 * sigma) ** 2 + 0.4 ** 2);
+  // 평균=최저(합격자 1~2명)면 분포를 알 수 없어 폭을 넓게(σ 최소 0.5)
+  const sigma = Math.min(2.5, Math.max(0.5, (min - avg) / 1.645));
+  const tau = Math.sqrt((0.6 * sigma) ** 2 + (r.ch?.strong ? 0.8 : 0.4) ** 2);
   return clampP(Phi(((avg + sigma) - my) / tau));
 }
 const probColor = (p) => (p == null ? '#8b95a5' : p >= 80 ? '#3fb27f' : p >= 60 ? '#7cc46b' : p >= 40 ? '#d4a640' : p >= 20 ? '#e08a4b' : '#e05b7a');
@@ -142,7 +147,10 @@ export function makeCollegeScorer(sc, sections) {
     const ch = r.chg2027?.length ? { items: r.chg2027, strong: r.chg2027.some((c) => c.strong) } : null;
     const x = { ...r, my, b: collegeBand(my, r), ch, est: estType(r), prob: collegeProb(my, r), quota27: r.m27?.quota ?? null };
     const an = analyzeCollegeRow(x, mySn, myHs);
-    if (x.prob != null) an.notes = [`합격 가능성 약 ${x.prob}% — 2026 합격자 평균·최저 등급 분포로 어림${r.rate != null && r.rate < 1 ? '(작년 미달)' : ''}`, ...(an.notes || [])];
+    const wk = r.m27?.w && Object.keys(r.m27.w).length && !r.m27.w[r.basis === '수능' ? 'exam' : 'record'];
+    if (r.noResult) an.notes = [`작년(2026) 정시 결과 없음${r.rate === 0 ? ' — 지원자 0명' : ''} · 판정·합격 가능성을 낼 수 없음`, ...(an.notes || [])];
+    else if (x.prob != null) an.notes = [`합격 가능성 약 ${x.prob}%${x.quota27 === 0 ? '(수시 이월 자리가 생길 때)' : ''} — 2026 합격자 평균·최저 등급 분포로 어림${r.rate > 0 && r.rate < 1 ? '(작년 미달)' : ''}${r.ch?.strong ? ', 2027 반영 변경이라 폭을 넓게 봄' : ''}`, ...(an.notes || [])];
+    else if (wk && my != null) an.notes = [`합격 가능성 % 없음 — 2027에는 ${r.basis}을(를) 반영하지 않아 작년 ${r.basis} 등급으로 계산할 수 없음`, ...(an.notes || [])];
     return { ...x, an };
   };
   return { auto, autoSn, mySn, myHs, full };
@@ -525,7 +533,7 @@ const COLLEGE_BANDS = [
   { label: '최저 밖', color: '#e05b7a', order: 3 },
 ];
 export function collegeBand(my, r) {
-  if (my == null || r.unit !== '등급') return null;
+  if (my == null || r.unit !== '등급' || (r.avg == null && r.min == null)) return null;
   if (r.avg != null && my <= r.avg) return COLLEGE_BANDS[0];
   if (r.min != null && my <= r.min) return COLLEGE_BANDS[1];
   if (r.min != null && my <= r.min + 0.5) return COLLEGE_BANDS[2];
@@ -669,8 +677,8 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
                 <Fragment key={key}>
                   <tr>
                     <td style={td}><StarBtn on={picks?.has(pickKey(r, 'college'))} onClick={() => picks?.toggle(r, 'college')} /></td>
-                    <td style={td}>{r.b ? <b style={{ color: r.b.color }}>{r.b.label}</b> : <span style={{ color: '#8b95a5' }}>{r.unit === '등급' ? '등급 입력' : r.unit}</span>}</td>
-                    <td style={td}><ProbCell p={r.prob} /></td>
+                    <td style={td}>{r.b ? <b style={{ color: r.b.color }}>{r.b.label}</b> : <span style={{ color: '#8b95a5' }}>{r.noResult ? '작년 결과 없음' : r.unit === '등급' ? (r.my == null ? '등급 입력' : '-') : r.unit}</span>}</td>
+                    <td style={td}>{r.prob != null && r.quota27 === 0 ? <span title="2027 정시 계획 인원이 0명 — 수시에서 이월된 자리가 생길 때의 가능성"><span style={{ fontSize: 11, color: '#8b95a5' }}>이월 시 </span><ProbCell p={r.prob} /></span> : <ProbCell p={r.prob} />}</td>
                     <td style={td}><WhyButton an={r.an} open={why} onClick={toggleWhy} /></td>
                     <td style={td}><ChangeBadge ch={r.ch} open={open} onClick={toggle} /></td>
                     <td style={td}>{r.est}</td>

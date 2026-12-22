@@ -122,8 +122,10 @@ export function normalizeCollegeRow(c) {
   const avg = sn ? num(avgSn) : num(avgHs), min = sn ? num(minSn) : num(minHs);
   const unitText = sn ? bSn : bHs || bSn;
   const unit = /등급/.test(unitText) ? "등급" : /백분위/.test(unitText) ? "백분위" : /점/.test(unitText) ? "점수" : (avg ?? min ?? 99) <= 9.99 ? "등급" : "점수";
+  // 전문대학포털은 결과가 없으면(작년 지원 0명 등) 평균·최저 칸에 0 을 적는다 — 등급 0 은 없으므로 «자료 없음»으로 본다
+  const g = (v) => (unit === "등급" && v != null && v < 1 ? null : v);
   return { region, univ, period, dept, quota: num(quota), dayNight, type: type2 && type2 !== type1 ? `${type1}(${type2})` : type1,
-    basis: sn ? "수능" : "학생부", unit, rate: num(rate), avg, min };
+    basis: sn ? "수능" : "학생부", unit, rate: num(rate), avg: g(avg), min: g(min), noResult: g(avg) == null && g(min) == null };
 }
 // 전문대 2027 변경: 전문대학포털 «대학별 전형방법» 2026·2027 정시를 학과·전형별로 비교(scrape-procollege-method.mjs)
 //   반영비율이 바뀜 / 정시 모집인원이 바뀜 / 2027 정시에 이 학과·전형 모집이 없음 → 행마다 chg2027 [{ title, text, strong }]
@@ -184,7 +186,8 @@ function buildCollege() {
   const f = readdirSync(OUT).filter((x) => /^procollege-\d+\.json$/.test(x)).sort().pop();
   if (!f) { console.warn("전문대 원본 없음 — scrape-procollege.mjs 먼저"); return null; }
   const raw = JSON.parse(readFileSync(path.join(OUT, f), "utf8"));
-  const rows = raw.rows.map(normalizeCollegeRow).filter((r) => r.avg != null || r.min != null);
+  // 결과가 없는 학과도 목록에는 남긴다(«작년 결과 없음» — 판정·%는 내지 않음)
+  const rows = raw.rows.map(normalizeCollegeRow).filter((r) => r.avg != null || r.min != null || r.rate != null);
   console.log(`전문대: ${rows.length}행 · 대학 ${new Set(rows.map((r) => r.univ)).size}곳 · 등급 단위 ${rows.filter((r) => r.unit === "등급").length}행`);
   const m26 = loadMethods(Number(raw.year)), m27 = loadMethods(Number(raw.year) + 1);
   if (m26 && m27) {
