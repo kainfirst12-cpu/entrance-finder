@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from '../apiBase';
 import { mdPreview } from '../mdPreview';
 import { readBrand } from '../brand';
+import { engHisGrades } from './JeongsiScore';
+import { engHisAt } from './JeongsiGuide';
+import { collegeSuneungGrades } from './JeongsiPredict';
 
 // 📌 정시 지원 후보 — 합격 판정(4년제)·전문대 찾기 표에서 «☆ 담기»로 고른 학과를 학생별로 저장하고(ef_jeongsi_picks),
 // 군별 정리 초안(규칙) → AI 로 다듬기 → 학생 기록(«정시 상담»)에 남긴다.
@@ -167,14 +170,29 @@ export async function exportReco({ markdown, format, studentName, exam }) {
 const ywVerdict = (d) => (d == null ? '' : d >= 0 ? '합격권(안정·적정)' : d >= -3 ? '추합 가능권(소신)' : '상향(불합격 위험)');
 const numOf = (v) => { const m = String(v ?? '').replace(/,/g, '').match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
 
-export function buildDraft({ student, exam, sc, items, plan = {} }) {
+export function buildDraft({ student, exam, sc, items, plan = {}, sections = null }) {
   const L = [];
   const v = (k) => (sc?.[k] ? String(sc[k]) : '');
   L.push(`# ${student?.name || '학생'} 정시 지원 후보 정리 (${exam || ''}, ${new Date().toLocaleDateString('ko-KR')})`, '');
+  // 영어·한국사: 성적표 등급 우선, 원점수만 있으면 2027 등급컷으로 — 판정 탭과 같은 값
+  const { eng: myE, his: myH } = engHisGrades(sc || {}, sections);
+  const cg = collegeSuneungGrades(sc || {}, sections);
+  const cgAuto = cg.top2 ?? cg.all;
+  // 대학별 영어 점수·한국사 만점/감점(유웨이 표) — 분교는 본교 줄과 섞일 수 있어 뺀다
+  const ehLine = (univ, unit) => {
+    if (!sections || (!myE && !myH) || /\((?!서울)/.test(univ || '')) return '';
+    const eh = engHisAt(sections, univ, unit, myE, myH);
+    return [eh.eTxt && `영어 ${myE}등급 ${eh.eTxt}`, eh.hTxt && `한국사 ${myH}등급 ${eh.hTxt}`].filter(Boolean).join(' · ');
+  };
+  // 담을 때 적힌 영어·한국사 줄은 그때 등급 기준 — 지금 등급과 다르면 뺀다
+  const fresh = (t) => { const m = t.match(/^(영어|한국사) (\d)등급/); return !m || Number(m[2]) === (m[1] === '영어' ? myE : myH); };
+  // 전문대 후보의 «내 등급»은 지금 성적 기준(직접 넣은 값 → 자동값 → 담을 때 값)
+  const collegeMy = (x) => { const now = x.basis === '수능' ? (numOf(sc?.cgSn) ?? cgAuto) : x.basis === '학생부' ? numOf(sc?.cgHs) : null; return now ?? x.my ?? null; };
   const score = [v('kPct') && `국어 백분위 ${v('kPct')}`, v('mPct') && `수학 백분위 ${v('mPct')}`, v('tPct') && `탐구 백분위(평균) ${v('tPct')}`,
-    v('eng') && `영어 ${v('eng')}등급`, v('hisGrade') && `한국사 ${v('hisGrade')}등급`, v('mathSel') && `수학 선택 ${v('mathSel')}`,
+    myE && `영어 ${myE}등급${!v('eng') && v('engRaw') ? `(원점수 ${v('engRaw')})` : ''}`, myH && `한국사 ${myH}등급${!v('hisGrade') && v('hisRaw') ? `(원점수 ${v('hisRaw')})` : ''}`, v('mathSel') && `수학 선택 ${v('mathSel')}`,
     (v('inq1Name') || v('inq2Name')) && `탐구 ${[v('inq1Name'), v('inq2Name')].filter(Boolean).join('·')}`,
-    v('cgSn') && `(전문대) 수능 평균 ${v('cgSn')}등급`, v('cgHs') && `(전문대) 학생부 평균 ${v('cgHs')}등급`].filter(Boolean);
+    v('cgSn') ? `(전문대) 수능 평균 ${v('cgSn')}등급` : cgAuto != null && items.some((x) => x.kind === 'college') && `(전문대) 수능 평균 ${cgAuto}등급(자동: ${cg.top2 != null ? '상위 2개' : '전체'} 평균)`,
+    v('cgHs') && `(전문대) 학생부 평균 ${v('cgHs')}등급`].filter(Boolean);
   if (score.length) L.push(`**성적**: ${score.join(' · ')}`, '');
   // 🧩 가·나·다군 조합 탭에서 선생님이 정한 지원안 — 담은 후보보다 우선하는 최종 선택
   const findPick = (e, kind) => items.find((x) => (e.pickKey && x.key === e.pickKey) || (x.kind === kind && x.univ === e.univ && x.dept === (e.unit ?? e.dept)));
@@ -185,14 +203,14 @@ export function buildDraft({ student, exam, sc, items, plan = {} }) {
   if (planGroups.length || planCollege.length) {
     L.push('## 🧩 조합 탭 최종 지원안 (선생님 선택)');
     if (planGroups.length) {
-      L.push('| 군 | 대학 | 모집단위 | 유웨이 지원가능점수 | 내 환산점수 | 차이 | 유웨이 진단 | 어디가 판정(작년 70%컷) | 메모 |', '|---|---|---|---|---|---|---|---|---|');
+      L.push('| 군 | 대학 | 모집단위 | 유웨이 지원가능점수 | 내 환산점수 | 차이 | 유웨이 진단 | 어디가 판정(작년 70%컷) | 영어·한국사 | 메모 |', '|---|---|---|---|---|---|---|---|---|---|');
       for (const g of ['가', '나', '다']) {
         const e = plan?.[g] || {};
-        if (!e.univ) { L.push(`| ${g}군 | (비어 있음) | | | | | | | |`); warn.push(`조합 탭 ${g}군이 비어 있습니다 — 최종 지원안에서 한 군이 빠졌습니다.`); continue; }
+        if (!e.univ) { L.push(`| ${g}군 | (비어 있음) | | | | | | | | |`); warn.push(`조합 탭 ${g}군이 비어 있습니다 — 최종 지원안에서 한 군이 빠졌습니다.`); continue; }
         const pk = findPick(e, 'univ');
         if (pk) chosen.add(pk.key);
         const d = numOf(e.mine) != null && numOf(e.cut) != null ? Math.round((numOf(e.mine) - numOf(e.cut)) * 100) / 100 : null;
-        L.push(`| ${g}군 | ${e.univ} | ${e.unit || ''} | ${e.cut || ''} | ${e.mine || ''} | ${d == null ? '' : sg(d)} | ${ywVerdict(d)} | ${pk ? `${pk.band}${pk.diff != null ? ` (${sg(pk.diff)})` : ''}` : '담은 후보에 없음'} | ${String(e.memo || '').replace(/\|/g, '/')} |`);
+        L.push(`| ${g}군 | ${e.univ} | ${e.unit || ''} | ${e.cut || ''} | ${e.mine || ''} | ${d == null ? '' : sg(d)} | ${ywVerdict(d)} | ${pk ? `${pk.band}${pk.diff != null ? ` (${sg(pk.diff)})` : ''}` : '담은 후보에 없음'} | ${ehLine(e.univ, e.unit) || '-'} | ${String(e.memo || '').replace(/\|/g, '/')} |`);
         if (d != null && d < -3) warn.push(`조합 탭 ${g}군 «${e.univ} ${e.unit || ''}»은 유웨이 지원가능점수와의 차이가 ${sg(d)}점인 상향입니다 — 같은 군에 안전판이 없으면 위험합니다.`);
         if (pk && ['안정', '적정'].includes(pk.band) && d != null && d < -3) warn.push(`${g}군 «${e.univ} ${e.unit || ''}»: 어디가 작년 70%컷으로는 ${pk.band}인데 유웨이는 상향 — 올해 반영비율·환산 방식에서 불리할 수 있으니 유웨이 쪽을 더 무겁게 보세요.`);
         if (d == null) warn.push(`조합 탭 ${g}군 «${e.univ} ${e.unit || ''}»에 유웨이 지원가능점수·내 환산점수가 비어 있습니다 — 입시매니저 점수로 한 번 더 확인하세요.`);
@@ -211,13 +229,15 @@ export function buildDraft({ student, exam, sc, items, plan = {} }) {
   }
   const pickLine = (x, i) => {
     const nums = x.kind === 'college'
-      ? [x.basis && `${x.basis} 기준`, x.my != null && `내 ${x.my}등급`, x.avg != null && `합격자 평균 ${x.avg}`, x.min != null && `최저 ${x.min}`]
+      ? [x.basis && `${x.basis} 기준`, collegeMy(x) != null && `내 ${collegeMy(x)}등급${x.my != null && collegeMy(x) !== x.my ? `(판정은 담을 때 ${x.my}등급 기준)` : ''}`, x.avg != null && `합격자 평균 ${x.avg}`, x.min != null && `최저 ${x.min}`]
       : [x.diff != null && `컷 대비 ${sg(x.diff)}`, x.cut != null && `70%컷 ${x.cut}`];
     const meta = [...nums, x.rate > 0 && `경쟁률 ${x.rate}:1`, x.recruit > 0 && `모집 ${x.recruit}명`, x.est, x.region].filter(Boolean).join(' · ');
     const out = [`${i + 1}. ${chosen.has(x.key) ? '✅ ' : ''}**${x.univ} ${x.dept}** (${x.type || ''}) — ${x.band || '판정 없음'}${meta ? ` · ${meta}` : ''}`];
-    x.pros.slice(0, 4).forEach((t) => out.push(`   - 👍 ${t}`));
+    x.pros.filter(fresh).slice(0, 4).forEach((t) => out.push(`   - 👍 ${t}`));
     // 2027 변경은 아래 🔄 한 줄로 모은다(표의 «2027 칸을 눌러» 안내는 글에서 뺌)
-    x.cons.filter((t) => !/^2027 (반영 방법 변경|모집군 이동)/.test(t)).slice(0, 4).forEach((t) => out.push(`   - ⚠ ${t}`));
+    x.cons.filter((t) => fresh(t) && !/^2027 (반영 방법 변경|모집군 이동)/.test(t)).slice(0, 4).forEach((t) => out.push(`   - ⚠ ${t}`));
+    const eh = x.kind === 'college' ? '' : ehLine(x.univ, x.dept);
+    if (eh) out.push(`   - 🔤 ${eh}`);
     if (x.chg) out.push(`   - 🔄 ${x.chg} — 모집요강 확인`);
     if (x.memo) out.push(`   - 📝 선생님 메모: ${x.memo}`);
     return out;
@@ -256,7 +276,7 @@ export function buildDraft({ student, exam, sc, items, plan = {} }) {
   return L.join('\n');
 }
 
-export function PicksPanel({ picks, sc, exam, plan }) {
+export function PicksPanel({ picks, sc, exam, plan, sections }) {
   const { student, items, reco, setReco, status, remove, update, clear } = picks;
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -266,11 +286,11 @@ export function PicksPanel({ picks, sc, exam, plan }) {
     return <div style={{ ...box, fontSize: 12.5, color: '#8b95a5' }}>📌 학생을 고르면 표의 <b>☆</b>로 학과를 담아 그 학생의 <b>지원 후보</b>로 저장하고, 군별 추천 정리를 만들 수 있습니다.</div>;
   }
   const groups = [['가', '가군'], ['나', '나군'], ['다', '다군'], ['', '전문대']];
-  const draft = () => { setReco(buildDraft({ student, exam, sc, items, plan })); setView('edit'); setMsg('규칙으로 초안을 만들었습니다 — 고쳐 쓰거나 «AI로 다듬기»를 누르세요.'); };
+  const draft = () => { setReco(buildDraft({ student, exam, sc, items, plan, sections })); setView('edit'); setMsg('규칙으로 초안을 만들었습니다 — 고쳐 쓰거나 «AI로 다듬기»를 누르세요.'); };
   const polish = async () => {
     const { model, group, apiKey } = aiCreds();
     if (!apiKey) { setMsg('AI로 다듬으려면 설정에서 지금 고른 AI의 키를 등록해 주세요 (초안은 키 없이 만들 수 있습니다).'); return; }
-    const base = reco.trim() ? reco : buildDraft({ student, exam, sc, items, plan });
+    const base = reco.trim() ? reco : buildDraft({ student, exam, sc, items, plan, sections });
     setBusy(true); setMsg('AI가 추천 정리를 쓰는 중… (30초~1분)');
     try {
       const res = await fetch(`${API_BASE}/api/jeongsi-picks/recommend`, {
