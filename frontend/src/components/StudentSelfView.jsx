@@ -153,7 +153,7 @@ export default function StudentSelfView({ onBack }) {
 
   const fmtSize = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
-  const { student, records, placements, uploads = [], roadmaps = [] } = data;
+  const { student, records, placements, uploads = [], roadmaps = [], jeongsiReco = null } = data;
   const allItems = roadmaps.flatMap(r => r.items || []);
   const doneCount = allItems.filter(i => i.done).length;
   return (
@@ -188,6 +188,27 @@ export default function StudentSelfView({ onBack }) {
               onDeleteItem={rmDeleteItem}
               onAddItem={rmAddItem}
             />
+          </>
+        )}
+
+        {jeongsiReco?.text && (
+          <>
+            <div style={S.secTitle}>
+              🎯 정시 지원 추천 — 선생님이 정리한 가·나·다군 지원안
+              <span style={{ float: 'right', fontSize: 12, fontWeight: 600, color: '#8492a5' }}>
+                {[jeongsiReco.exam, jeongsiReco.shared_at && `${new Date(jeongsiReco.shared_at).toLocaleDateString('ko-KR')} 공개`].filter(Boolean).join(' · ')}
+              </span>
+            </div>
+            <div style={{ background: '#fff', border: '1px solid #e3e9f1', borderRadius: 12, padding: '12px 16px', fontSize: 13.5, lineHeight: 1.7, color: '#26313e', overflowX: 'auto' }}
+              dangerouslySetInnerHTML={{ __html: mdPreview(jeongsiReco.text) }} />
+            <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {['pdf', 'docx'].map((f) => (
+                <a key={f} href={`${API_BASE}/api/student-view/${encodeURIComponent(codeNow())}/jeongsi-reco/${f}`} style={{ ...S.outBtn, textDecoration: 'none' }}>
+                  {f === 'pdf' ? '📕 PDF로 받기' : '📄 Word로 받기'}
+                </a>
+              ))}
+              <span style={{ fontSize: 12, color: '#8492a5' }}>원서 접수 전에 선생님과 꼭 한 번 더 확인하세요.</span>
+            </div>
           </>
         )}
 

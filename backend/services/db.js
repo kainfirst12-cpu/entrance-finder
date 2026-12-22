@@ -220,6 +220,11 @@ export async function initDb() {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
       );
     `);
+    // 학생 공개본 — 선생님이 «학생에게 공개»를 누른 순간의 정리 글 사본(자동 저장되는 작업본과 따로 둔다)
+    await pool.query(`ALTER TABLE ef_jeongsi_picks ADD COLUMN IF NOT EXISTS shared_reco TEXT NOT NULL DEFAULT '';`);
+    await pool.query(`ALTER TABLE ef_jeongsi_picks ADD COLUMN IF NOT EXISTS shared_exam TEXT NOT NULL DEFAULT '';`);
+    await pool.query(`ALTER TABLE ef_jeongsi_picks ADD COLUMN IF NOT EXISTS shared_brand JSONB;`);
+    await pool.query(`ALTER TABLE ef_jeongsi_picks ADD COLUMN IF NOT EXISTS shared_at TIMESTAMPTZ;`);
     // 수행평가 아카이브 — 업로드 자료의 AI 정리본을 분야·주제·학교별로 보관
     await pool.query(`
       CREATE TABLE IF NOT EXISTS ef_suhaeng (

@@ -263,7 +263,9 @@ export async function getStudentByCode(code) {
     getPool().query(`SELECT id, name, size, kind, created_at FROM ef_files WHERE student_id = $1 AND kind LIKE '학생업로드%' ORDER BY created_at DESC LIMIT 50`, [student.id]),
     listRoadmaps(student.id),
   ]);
-  return { student, records, placements, uploads, roadmaps };
+  const jr = await getSharedJeongsiReco(student.id);
+  const jeongsiReco = jr ? { text: jr.text, exam: jr.exam, shared_at: jr.shared_at } : null;
+  return { student, records, placements, uploads, roadmaps, jeongsiReco };
 }
 
 // 코드 → 학생 id만 (학생 셀프 업로드·로드맵 수정 권한 확인용 가벼운 조회)
@@ -337,8 +339,25 @@ export async function getRecordOwner(recordId) {
 
 // ── 정시 지원 후보(학생당 한 줄) ──
 export async function getJeongsiPicks(studentId) {
-  const { rows } = await getPool().query(`SELECT exam, items, reco, updated_at FROM ef_jeongsi_picks WHERE student_id = $1`, [studentId]);
-  return rows[0] || { exam: '', items: [], reco: '', updated_at: null };
+  const { rows } = await getPool().query(`SELECT exam, items, reco, updated_at, shared_reco, shared_exam, shared_at FROM ef_jeongsi_picks WHERE student_id = $1`, [studentId]);
+  return rows[0] || { exam: '', items: [], reco: '', updated_at: null, shared_reco: '', shared_exam: '', shared_at: null };
+}
+// 학생 공개본 저장(reco 가 빈 글이면 공개 중단). 후보를 아직 저장한 적 없는 학생도 줄을 만든다.
+export async function shareJeongsiReco(studentId, { reco = '', exam = '', brand = null }) {
+  const on = !!reco.trim();
+  const { rows } = await getPool().query(
+    `INSERT INTO ef_jeongsi_picks (student_id, shared_reco, shared_exam, shared_brand, shared_at) VALUES ($1,$2,$3,$4::jsonb,$5)
+     ON CONFLICT (student_id) DO UPDATE SET shared_reco = EXCLUDED.shared_reco, shared_exam = EXCLUDED.shared_exam,
+       shared_brand = EXCLUDED.shared_brand, shared_at = EXCLUDED.shared_at
+     RETURNING shared_reco, shared_exam, shared_at`,
+    [studentId, on ? reco : '', on ? exam : '', on && brand ? JSON.stringify(brand) : null, on ? new Date() : null]);
+  return rows[0];
+}
+// 학생 열람용 — 공개한 글만
+export async function getSharedJeongsiReco(studentId) {
+  const { rows } = await getPool().query(
+    `SELECT shared_reco AS text, shared_exam AS exam, shared_brand AS brand, shared_at FROM ef_jeongsi_picks WHERE student_id = $1 AND shared_reco <> ''`, [studentId]);
+  return rows[0] || null;
 }
 export async function saveJeongsiPicks(studentId, { exam = '', items = [], reco = '' }) {
   const { rows } = await getPool().query(

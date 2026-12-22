@@ -11,7 +11,7 @@ import {
   upsertStudentByName, addFile, getFile, deleteFile, getFileStudentOwner,
   listPlacements, addPlacement, deletePlacement, getPlacementOwner,
   listExamScores, saveExamScores, deleteExamScores, getExamScoresOwner,
-  getJeongsiPicks, saveJeongsiPicks,
+  getJeongsiPicks, saveJeongsiPicks, shareJeongsiReco, getSharedJeongsiReco,
   listSuhaeng, getSuhaeng, createSuhaeng, deleteSuhaeng, getSuhaengOwner,
   setStudentCode, getStudentByCode, getStudentDossier,
   getStudentIdByCode, countStudentUploads, deleteStudentUpload,
@@ -2710,32 +2710,59 @@ app.post('/api/jeongsi-picks/recommend', requireAuth, async (req, res) => {
 // 추천 정리 글(화면에서 고친 그대로) → Word / PDF
 // PDF 글꼴(나눔고딕)에 이모지가 없어 빈칸으로 찍힌다 → 뜻이 남는 글자 표시로 바꾼다. Word 는 이모지를 그대로 둔다.
 const PDF_EMOJI = [[/👍/g, '[유리]'], [/⚠️?/g, '[주의]'], [/✅/g, '[선택]'], [/🔄/g, '[변경]'], [/📝/g, '[메모]'], [/🧩|📌|🏫|🎯|✨/g, ''], [/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\uFE0F?/gu, '']];
+async function sendRecoFile(res, { markdown, format, studentName, exam, brand }) {
+  const name = PICK_STR(studentName, 40) || '학생';
+  const safeTitle = `${name} 정시 지원 추천${exam ? ` (${PICK_STR(exam, 40)})` : ''}`;
+  const fileBase = encodeURIComponent(safeTitle.replace(/[\\/:*?"<>|]/g, '_'));
+  const md = String(markdown).slice(0, 60000);
+  if (format === 'pdf') {
+    const pdfMd = PDF_EMOJI.reduce((t, [re, to]) => t.replace(re, to), md);
+    const pdf = await generateMarkdownPDF({
+      title: safeTitle, subtitle: `${brand.sub}  |  2027 정시 지원 추천`, chips: ['정시 상담', exam ? String(exam).slice(0, 30) : ''],
+      markdown: pdfMd, brand, sourceLine: '대학어디가 2026 정시 입결·전문대학포털·유웨이 2027 정시 자료집(내부 상담용)',
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${fileBase}.pdf`);
+    return res.end(pdf);
+  }
+  const { markdownToDocxBuffer } = await import('./services/docxService.js');
+  const buf = await markdownToDocxBuffer(safeTitle, md, { brand, kindLabel: '2027 정시 지원 추천' });
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${fileBase}.docx`);
+  res.end(buf);
+}
 app.post('/api/jeongsi-picks/export', requireAuth, async (req, res) => {
   try {
     const { markdown, format, studentName, exam } = req.body || {};
     if (!String(markdown || '').trim()) return res.status(400).json({ success: false, message: '내보낼 정리 글이 없습니다' });
-    const name = PICK_STR(studentName, 40) || '학생';
-    const safeTitle = `${name} 정시 지원 추천${exam ? ` (${PICK_STR(exam, 40)})` : ''}`;
-    const fileBase = encodeURIComponent(safeTitle.replace(/[\\/:*?"<>|]/g, '_'));
-    const brand = brandFrom(req);
-    const md = String(markdown).slice(0, 60000);
-    if (format === 'pdf') {
-      const pdfMd = PDF_EMOJI.reduce((t, [re, to]) => t.replace(re, to), md);
-      const pdf = await generateMarkdownPDF({
-        title: safeTitle, subtitle: `${brand.sub}  |  2027 정시 지원 추천`, chips: ['정시 상담', exam ? String(exam).slice(0, 30) : ''],
-        markdown: pdfMd, brand, sourceLine: '대학어디가 2026 정시 입결·전문대학포털·유웨이 2027 정시 자료집(내부 상담용)',
-      });
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${fileBase}.pdf`);
-      return res.end(pdf);
-    }
-    const { markdownToDocxBuffer } = await import('./services/docxService.js');
-    const buf = await markdownToDocxBuffer(safeTitle, md, { brand, kindLabel: '2027 정시 지원 추천' });
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${fileBase}.docx`);
-    res.end(buf);
+    await sendRecoFile(res, { markdown, format, studentName, exam, brand: brandFrom(req) });
   } catch (e) {
     console.error('[jeongsi-picks/export] 오류:', e.message);
+    res.status(500).json({ success: false, message: e.message });
+  }
+});
+// 학생에게 공개 — 지금 화면의 정리 글을 사본으로 남긴다(빈 글이면 공개 중단). 학원 로고는 공개하는 선생님 것으로.
+app.put('/api/board/students/:id/jeongsi-picks/share', requireAuth, async (req, res) => {
+  if (!dbEnabled()) return res.status(400).json({ success: false, message: 'DB 비활성 상태입니다' });
+  try {
+    if (!(await canEditStudent(req, Number(req.params.id)))) return res.status(403).json({ success: false, message: '권한 없음' });
+    const shared = await shareJeongsiReco(Number(req.params.id), { reco: PICK_STR(req.body?.reco, 20000), exam: PICK_STR(req.body?.exam, 60), brand: brandFrom(req) });
+    res.json({ success: true, shared });
+  } catch (e) { res.status(500).json({ success: false, message: e.message }); }
+});
+// 학생 열람 코드로 공개본 파일 받기 — 코드 자체가 인증(공개한 글만)
+app.get('/api/student-view/:code/jeongsi-reco/:format', async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    if (!/^S[0-9A-F]{8}$/.test(code)) return res.status(400).json({ success: false, message: '유효하지 않은 코드 형식입니다' });
+    const sid = await getStudentIdByCode(code);
+    if (!sid) return res.status(404).json({ success: false, message: '해당 코드의 학생을 찾을 수 없습니다' });
+    const jr = await getSharedJeongsiReco(sid);
+    if (!jr) return res.status(404).json({ success: false, message: '선생님이 공개한 추천 정리가 없습니다' });
+    const { rows } = await getPool().query('SELECT name FROM ef_students WHERE id = $1', [sid]);
+    await sendRecoFile(res, { markdown: jr.text, format: req.params.format === 'pdf' ? 'pdf' : 'docx', studentName: rows[0]?.name, exam: jr.exam, brand: normalizeBrand(jr.brand) });
+  } catch (e) {
+    console.error('[student-view/jeongsi-reco] 오류:', e.message);
     res.status(500).json({ success: false, message: e.message });
   }
 });

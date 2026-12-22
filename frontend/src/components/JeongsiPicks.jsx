@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from '../apiBase';
 import { mdPreview } from '../mdPreview';
+import { readBrand } from '../brand';
 
 // 📌 정시 지원 후보 — 합격 판정(4년제)·전문대 찾기 표에서 «☆ 담기»로 고른 학과를 학생별로 저장하고(ef_jeongsi_picks),
 // 군별 정리 초안(규칙) → AI 로 다듬기 → 학생 기록(«정시 상담»)에 남긴다.
@@ -84,10 +85,11 @@ export function useJeongsiPicks(student, exam) {
   const [items, setItems] = useState([]);
   const [reco, setReco] = useState('');
   const [status, setStatus] = useState('');
+  const [shared, setShared] = useState(null); // 학생에게 공개한 글 {shared_reco, shared_exam, shared_at}
   const loadedFor = useRef(null);
   const sid = student?.id || null;
   useEffect(() => {
-    loadedFor.current = null; setItems([]); setReco(''); setStatus('');
+    loadedFor.current = null; setItems([]); setReco(''); setStatus(''); setShared(null);
     if (!sid) return;
     let off = false;
     fetch(`${API_BASE}/api/board/students/${sid}/jeongsi-picks`, { headers: { Authorization: `Bearer ${tok()}` } })
@@ -96,6 +98,7 @@ export function useJeongsiPicks(student, exam) {
         if (off) return;
         if (!j.success) { setStatus(j.message || '후보를 불러오지 못했습니다'); return; }
         setItems(j.picks.items || []); setReco(j.picks.reco || '');
+        setShared(j.picks.shared_reco ? j.picks : null);
         loadedFor.current = sid;
       })
       .catch((e) => !off && setStatus(e.message));
@@ -118,7 +121,7 @@ export function useJeongsiPicks(student, exam) {
   }, [items, reco, sid, exam]);
   const keys = useMemo(() => new Set(items.map((x) => x.key)), [items]);
   return {
-    student, items, reco, setReco, status, has: (k) => keys.has(k),
+    student, items, reco, setReco, status, shared, setShared, has: (k) => keys.has(k),
     toggle: (r, kind) => {
       if (!sid) { alert('위 «학생» 줄에서 학생을 먼저 고르세요 — 고른 학과는 그 학생에게 저장됩니다.'); return; }
       const k = pickKey(r, kind);
@@ -148,7 +151,7 @@ export function firstChoice(xs) {
 export async function exportReco({ markdown, format, studentName, exam }) {
   const res = await fetch(`${API_BASE}/api/jeongsi-picks/export`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok()}` },
-    body: JSON.stringify({ markdown, format, studentName, exam }),
+    body: JSON.stringify({ markdown, format, studentName, exam, brand: readBrand() }),
   });
   if (!res.ok) { let j = null; try { j = await res.json(); } catch { /* */ } throw new Error(j?.message || `파일 만들기 실패 (HTTP ${res.status})`); }
   const blob = await res.blob();
@@ -344,6 +347,7 @@ export function PicksPanel({ picks, sc, exam, plan }) {
         <button className="btn" disabled={!items.length} onClick={draft}>📝 추천 정리 초안 만들기</button>
         <button className="btn" disabled={!items.length || busy} onClick={polish}>{busy ? '⏳ 다듬는 중…' : '✨ AI로 다듬기'}</button>
         <button className="btn" disabled={!reco.trim()} onClick={toRecord}>💾 학생 기록에 남기기</button>
+        <ShareRecoButton student={student} reco={reco} exam={exam} shared={picks.shared} setShared={picks.setShared} onMsg={setMsg} />
         <button className="btn" disabled={!reco.trim() || !!dl} onClick={() => download('docx')}>{dl === 'docx' ? '⏳ 만드는 중…' : '📄 Word로 받기'}</button>
         <button className="btn" disabled={!reco.trim() || !!dl} onClick={() => download('pdf')}>{dl === 'pdf' ? '⏳ 만드는 중…' : '📕 PDF로 받기'}</button>
         {reco && <button className="btn" onClick={() => setView(view === 'edit' ? 'preview' : 'edit')}>{view === 'edit' ? '👁 미리보기' : '✏️ 고치기'}</button>}
@@ -365,6 +369,7 @@ export function StudentPicksSection({ student, S, onOpenJeongsi }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [showReco, setShowReco] = useState(false);
+  const [note, setNote] = useState('');
   const [dl, setDl] = useState('');
   const sid = student?.id;
   useEffect(() => {
@@ -415,14 +420,51 @@ export function StudentPicksSection({ student, S, onOpenJeongsi }) {
           {reco && <button style={S.viewBtn} onClick={() => setShowReco((v) => !v)}>{showReco ? '추천 정리 접기' : '📄 추천 정리 보기'}</button>}
           {reco && <button style={S.viewBtn} disabled={!!dl} onClick={() => down('docx')}>{dl === 'docx' ? '만드는 중…' : 'Word로 받기'}</button>}
           {reco && <button style={S.viewBtn} disabled={!!dl} onClick={() => down('pdf')}>{dl === 'pdf' ? '만드는 중…' : 'PDF로 받기'}</button>}
+          {reco && <ShareRecoButton student={student} reco={reco} exam={data?.exam} shared={data?.shared_reco ? data : null}
+            setShared={(sh) => setData((d) => ({ ...d, shared_reco: sh?.shared_reco || '', shared_exam: sh?.shared_exam || '', shared_at: sh?.shared_at || null }))}
+            onMsg={setNote} className="" style={S.viewBtn} />}
           {onOpenJeongsi && <button style={S.viewBtn} onClick={() => onOpenJeongsi({ exam: data?.exam, openTab: 'plan' })}>🎯 정시 가이드에서 고치기</button>}
           {!reco && <span style={{ fontSize: 12, color: '#9db0bd' }}>추천 정리 글은 아직 없습니다 — 정시 가이드에서 «추천 정리 초안 만들기»를 누르세요.</span>}
         </div>
       )}
+      {note && <div style={{ fontSize: 12.5, color: '#9db0bd', marginTop: 6 }}>{note}</div>}
       {showReco && reco && (
         <div style={{ marginTop: 8, padding: 12, borderRadius: 10, border: '1px solid rgba(255,255,255,0.08)', fontSize: 13, lineHeight: 1.7, maxHeight: 520, overflow: 'auto' }}
           dangerouslySetInnerHTML={{ __html: mdPreview(reco) }} />
       )}
     </div>
+  );
+}
+
+// 학생 열람 코드로 볼 수 있게 «지금 글»을 사본으로 공개 — 이후 고친 내용은 다시 공개해야 학생에게 보인다
+export async function shareReco(sid, reco, exam) {
+  const r = await fetch(`${API_BASE}/api/board/students/${sid}/jeongsi-picks/share`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok()}` },
+    body: JSON.stringify({ reco, exam, brand: readBrand() }),
+  });
+  const j = await r.json();
+  if (!j.success) throw new Error(j.message || '공개 실패');
+  return j.shared?.shared_reco ? j.shared : null;
+}
+export function ShareRecoButton({ student, reco, exam, shared, setShared, onMsg, style, className = 'btn' }) {
+  const [busy, setBusy] = useState(false);
+  if (!student?.id) return null;
+  const stale = shared && shared.shared_reco !== reco;
+  const run = async (text) => {
+    if (text && !confirm(`지금 정리 글을 ${student.name} 학생에게 공개할까요?\n학생 열람 코드로 이 글과 Word·PDF를 볼 수 있습니다. 선생님 메모·내부 판단도 글에 있으면 그대로 보입니다.\n이후 고친 내용은 «다시 공개»해야 학생에게 보입니다.`)) return;
+    if (!text && !confirm(`${student.name} 학생에게 공개한 추천 정리를 내릴까요?`)) return;
+    setBusy(true);
+    try { const sh = await shareReco(student.id, text, exam); setShared(sh); onMsg?.(sh ? '학생에게 공개했습니다 — 학생 열람 코드 화면에 «정시 지원 추천»으로 보입니다.' : '학생 공개를 내렸습니다.'); }
+    catch (e) { onMsg?.(e.message); } finally { setBusy(false); }
+  };
+  const when = shared?.shared_at ? new Date(shared.shared_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  return (
+    <>
+      <button className={className} style={style} disabled={busy || !reco.trim()} onClick={() => run(reco)}
+        title="학생 열람 코드 화면에 이 글을 보여 줍니다">
+        {busy ? '⏳…' : shared ? (stale ? '👀 고친 글로 다시 공개' : `👀 학생 공개 중 (${when})`) : '👀 학생에게 공개'}
+      </button>
+      {shared && <button className={className} style={style} disabled={busy} onClick={() => run('')}>공개 내리기</button>}
+    </>
   );
 }
