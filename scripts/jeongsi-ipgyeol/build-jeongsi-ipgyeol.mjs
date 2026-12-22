@@ -25,6 +25,14 @@ export function normalizeAdigaTable(g) {
     pct50: find(/백분위 50%/, /평균백분위/), pct70: find(/백분위 70%/, /평균백분위/),
     conv50: find(/^수능 /, /환산점수/, /(^|\s)50%/), conv70: find(/^수능 /, /환산점수/, /(^|\s)70%/), convTotal: find(/총점\(수능\)/),
   };
+  // 백분위 70% 영역별 칸 — «왜 이 판정인지»(국어·수학·탐구 사탐/과탐/직탐·한국사·영어 등급)를 학생 점수와 영역마다 비교한다
+  const a70 = (...res) => find(/백분위 70%/, ...res);
+  const area = {
+    k: a70(/국어/), m: a70(/수학/),
+    t1s: a70(/탐구1/, /사탐/), t1g: a70(/탐구1/, /과탐/), t1j: a70(/탐구1/, /직탐/),
+    t2s: a70(/탐구2/, /사탐/), t2g: a70(/탐구2/, /과탐/), t2j: a70(/탐구2/, /직탐/),
+    h: a70(/한국사/), e: a70(/영어/),
+  };
   const rows = [];
   for (const r of g.slice(hdr)) {
     const t = (k) => (cols[k] >= 0 ? clean(r[cols[k]]) : "");
@@ -37,6 +45,10 @@ export function normalizeAdigaTable(g) {
       recruit: v("recruit"), rate: v("rate"), fill: v("fill"),
       pct50: v("pct50"), pct70: v("pct70"), conv50: v("conv50"), conv70: v("conv70"), convTotal: v("convTotal") };
     if ([row.pct70, row.pct50, row.conv70, row.conv50].every((x) => x == null)) continue;
+    // 영역별 70%컷: 값이 하나라도 있을 때만 붙인다(없는 칸은 null). 0 은 «해당 없음»이라 null 로 본다.
+    const c70 = {};
+    for (const [k, i] of Object.entries(area)) { const x = i >= 0 ? num(r[i]) : null; if (x != null && x > 0) c70[k] = x; }
+    if (Object.keys(c70).length) row.c70 = c70;
     rows.push(row);
   }
   return { cols, head, rows };

@@ -20,7 +20,8 @@ export function readLocal() {
 
 export async function loadJeongsiIpgyeol() {
   if (cache && Date.now() - cachedAt < TTL) return cache;
-  let d = await getSetting(DB_KEY, null);
+  // 로컬에서 새로 정리한 자료를 DB 에 올리기 전에 미리 볼 때: JEONGSI_PREFER_LOCAL=1 npm start
+  let d = process.env.JEONGSI_PREFER_LOCAL ? readLocal() : await getSetting(DB_KEY, null);
   if (d?.br) { try { d = JSON.parse(zlib.brotliDecompressSync(Buffer.from(d.br, 'base64')).toString('utf8')); } catch { d = null; } }
   if (!d?.univ && !d?.college) d = readLocal();
   if (!d) return { ready: false, univ: null, college: null };
