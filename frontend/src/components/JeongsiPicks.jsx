@@ -243,6 +243,7 @@ export function PicksPanel({ picks, sc, exam, plan }) {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState('edit');
+  const [dl, setDl] = useState(''); // 내려받는 중인 형식
   if (!student) {
     return <div style={{ ...box, fontSize: 12.5, color: '#8b95a5' }}>📌 학생을 고르면 표의 <b>☆</b>로 학과를 담아 그 학생의 <b>지원 후보</b>로 저장하고, 군별 추천 정리를 만들 수 있습니다.</div>;
   }
@@ -272,6 +273,25 @@ export function PicksPanel({ picks, sc, exam, plan }) {
       if (!result.success) throw new Error(result.message || 'AI 정리 실패');
       setReco(result.text); setView('preview'); setMsg('AI가 다듬은 정리입니다 — 숫자는 후보 목록과 맞는지 확인하세요.');
     } catch (e) { setMsg(e.message); } finally { setBusy(false); }
+  };
+  // 지금 화면의 정리 글(고친 그대로) → Word·PDF 파일
+  const download = async (format) => {
+    if (!reco.trim()) { setMsg('먼저 «초안 만들기»로 정리 글을 만드세요.'); return; }
+    setDl(format);
+    try {
+      const res = await fetch(`${API_BASE}/api/jeongsi-picks/export`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok()}` },
+        body: JSON.stringify({ markdown: reco, format, studentName: student.name, exam }),
+      });
+      if (!res.ok) { let j = null; try { j = await res.json(); } catch { /* */ } throw new Error(j?.message || `파일 만들기 실패 (HTTP ${res.status})`); }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `${student.name} 정시 지원 추천${exam ? ` (${exam})` : ''}.${format === 'pdf' ? 'pdf' : 'docx'}`.replace(/[\\/:*?"<>|]/g, '_');
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMsg(`${format === 'pdf' ? 'PDF' : 'Word'} 파일을 내려받았습니다.`);
+    } catch (e) { setMsg(e.message); } finally { setDl(''); }
   };
   const toRecord = async () => {
     if (!reco.trim()) { setMsg('먼저 «초안 만들기»로 정리 글을 만드세요.'); return; }
@@ -319,6 +339,8 @@ export function PicksPanel({ picks, sc, exam, plan }) {
         <button className="btn" disabled={!items.length} onClick={draft}>📝 추천 정리 초안 만들기</button>
         <button className="btn" disabled={!items.length || busy} onClick={polish}>{busy ? '⏳ 다듬는 중…' : '✨ AI로 다듬기'}</button>
         <button className="btn" disabled={!reco.trim()} onClick={toRecord}>💾 학생 기록에 남기기</button>
+        <button className="btn" disabled={!reco.trim() || !!dl} onClick={() => download('docx')}>{dl === 'docx' ? '⏳ 만드는 중…' : '📄 Word로 받기'}</button>
+        <button className="btn" disabled={!reco.trim() || !!dl} onClick={() => download('pdf')}>{dl === 'pdf' ? '⏳ 만드는 중…' : '📕 PDF로 받기'}</button>
         {reco && <button className="btn" onClick={() => setView(view === 'edit' ? 'preview' : 'edit')}>{view === 'edit' ? '👁 미리보기' : '✏️ 고치기'}</button>}
         {items.length > 0 && <button className="btn" onClick={() => { if (confirm(`${student.name} 학생의 후보 ${items.length}개를 모두 뺄까요?`)) clear(); }}>후보 비우기</button>}
         <span style={{ fontSize: 12, color: '#8b95a5' }}>{msg}</span>

@@ -843,7 +843,7 @@ function _drawStructuredBody(doc, md, data, ml, y, bw) {
 
 // 마크다운 보고서 → PDF (고교·중학 공시정보 '입시 해설 보고서' 등 본문이 마크다운 하나인 문서 공용)
 //   { title, subtitle, chips: ['학교: …', …], markdown }
-function generateMarkdownPDF({ title, subtitle, chips = [], markdown, data = null, brand: brandIn = null }) {
+function generateMarkdownPDF({ title, subtitle, chips = [], markdown, data = null, brand: brandIn = null, sourceLine = null }) {
   return new Promise((resolve, reject) => {
     try {
       const brand = normalizeBrand(brandIn);
@@ -871,7 +871,7 @@ function generateMarkdownPDF({ title, subtitle, chips = [], markdown, data = nul
         doc.fontSize(7).fillColor(C.WHITE).text(chip, chipX + 7, 94);
         chipX += tw + 6;
       });
-      doc.fontSize(7).fillColor('#94a3b8').text(`작성 ${new Date().toLocaleDateString('ko-KR')} · 자료: 학교알리미 교과별 학업성취(절대평가 A~E 비율)·학년별 재적·EDSS`, ML + 8, 108, { lineBreak: false });
+      doc.fontSize(7).fillColor('#94a3b8').text(`작성 ${new Date().toLocaleDateString('ko-KR')} · 자료: ${sourceLine || '학교알리미 교과별 학업성취(절대평가 A~E 비율)·학년별 재적·EDSS'}`, ML + 8, 108, { lineBreak: false });
 
       let y = 136;
       if (data) y = _drawReportData(doc, data, ML, y, BODY_W);

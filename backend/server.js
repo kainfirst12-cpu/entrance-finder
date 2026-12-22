@@ -2707,6 +2707,39 @@ app.post('/api/jeongsi-picks/recommend', requireAuth, async (req, res) => {
   } catch (e) { done({ success: false, message: e.message }); }
 });
 
+// 추천 정리 글(화면에서 고친 그대로) → Word / PDF
+// PDF 글꼴(나눔고딕)에 이모지가 없어 빈칸으로 찍힌다 → 뜻이 남는 글자 표시로 바꾼다. Word 는 이모지를 그대로 둔다.
+const PDF_EMOJI = [[/👍/g, '[유리]'], [/⚠️?/g, '[주의]'], [/✅/g, '[선택]'], [/🔄/g, '[변경]'], [/📝/g, '[메모]'], [/🧩|📌|🏫|🎯|✨/g, ''], [/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\uFE0F?/gu, '']];
+app.post('/api/jeongsi-picks/export', requireAuth, async (req, res) => {
+  try {
+    const { markdown, format, studentName, exam } = req.body || {};
+    if (!String(markdown || '').trim()) return res.status(400).json({ success: false, message: '내보낼 정리 글이 없습니다' });
+    const name = PICK_STR(studentName, 40) || '학생';
+    const safeTitle = `${name} 정시 지원 추천${exam ? ` (${PICK_STR(exam, 40)})` : ''}`;
+    const fileBase = encodeURIComponent(safeTitle.replace(/[\\/:*?"<>|]/g, '_'));
+    const brand = brandFrom(req);
+    const md = String(markdown).slice(0, 60000);
+    if (format === 'pdf') {
+      const pdfMd = PDF_EMOJI.reduce((t, [re, to]) => t.replace(re, to), md);
+      const pdf = await generateMarkdownPDF({
+        title: safeTitle, subtitle: `${brand.sub}  |  2027 정시 지원 추천`, chips: ['정시 상담', exam ? String(exam).slice(0, 30) : ''],
+        markdown: pdfMd, brand, sourceLine: '대학어디가 2026 정시 입결·전문대학포털·유웨이 2027 정시 자료집(내부 상담용)',
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${fileBase}.pdf`);
+      return res.end(pdf);
+    }
+    const { markdownToDocxBuffer } = await import('./services/docxService.js');
+    const buf = await markdownToDocxBuffer(safeTitle, md, { brand, kindLabel: '2027 정시 지원 추천' });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${fileBase}.docx`);
+    res.end(buf);
+  } catch (e) {
+    console.error('[jeongsi-picks/export] 오류:', e.message);
+    res.status(500).json({ success: false, message: e.message });
+  }
+});
+
 // 입결 콘솔 배치 기록 조회 / 추가 / 삭제
 app.get('/api/board/students/:id/placements', requireAuth, async (req, res) => {
   if (!dbEnabled()) return res.status(400).json({ success: false, message: 'DB 비활성 상태입니다' });
