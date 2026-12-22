@@ -105,7 +105,10 @@ export function rescoreItems({ items, sc, sections, rowsU, rowsC }) {
     if (x.kind === 'college' && r.my == null) return x;
     const fresh = pickFromRow(r, x.kind);
     const upd = { ...x, ...Object.fromEntries(SAME_KEYS.map((k) => [k, fresh[k]])) };
-    if (SAME_KEYS.some((k) => JSON.stringify(upd[k]) !== JSON.stringify(x[k]))) { changed++; return upd; }
+    if (SAME_KEYS.some((k) => JSON.stringify(upd[k]) !== JSON.stringify(x[k]))) {
+      changed++;
+      return { ...upd, rescoredAt: new Date().toISOString(), ...(upd.band !== x.band ? { prevBand: x.band || '' } : {}) };
+    }
     return x;
   });
   return { next, changed };

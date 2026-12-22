@@ -2657,6 +2657,8 @@ function cleanPick(x) {
     diff: n(x.diff), cut: n(x.cut), avg: n(x.avg), min: n(x.min), rate: n(x.rate), recruit: n(x.recruit), my: n(x.my),
     summary: PICK_STR(x.summary, 300), pros: list(x.pros), cons: list(x.cons), notes: list(x.notes),
     chg: PICK_STR(x.chg, 300), memo: PICK_STR(x.memo, 500), addedAt: PICK_STR(x.addedAt, 30),
+    // 성적이 바뀌어 판정을 다시 계산한 때·그 전 판정 — 학생에게 공개한 글이 낡았는지 알리는 데 쓴다
+    rescoredAt: PICK_STR(x.rescoredAt, 30), prevBand: PICK_STR(x.prevBand, 12),
   };
 }
 app.get('/api/board/students/:id/jeongsi-picks', requireAuth, async (req, res) => {

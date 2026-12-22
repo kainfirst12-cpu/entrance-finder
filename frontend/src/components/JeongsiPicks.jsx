@@ -371,7 +371,7 @@ export function PicksPanel({ picks, sc, exam, plan, sections }) {
         <button className="btn" disabled={!items.length} onClick={draft}>📝 추천 정리 초안 만들기</button>
         <button className="btn" disabled={!items.length || busy} onClick={polish}>{busy ? '⏳ 다듬는 중…' : '✨ AI로 다듬기'}</button>
         <button className="btn" disabled={!reco.trim()} onClick={toRecord}>💾 학생 기록에 남기기</button>
-        <ShareRecoButton student={student} reco={reco} exam={exam} shared={picks.shared} setShared={picks.setShared} onMsg={setMsg} />
+        <ShareRecoButton student={student} reco={reco} exam={exam} shared={picks.shared} setShared={picks.setShared} onMsg={setMsg} items={items} />
         <button className="btn" disabled={!reco.trim() || !!dl} onClick={() => download('docx')}>{dl === 'docx' ? '⏳ 만드는 중…' : '📄 Word로 받기'}</button>
         <button className="btn" disabled={!reco.trim() || !!dl} onClick={() => download('pdf')}>{dl === 'pdf' ? '⏳ 만드는 중…' : '📕 PDF로 받기'}</button>
         {reco && <button className="btn" onClick={() => setView(view === 'edit' ? 'preview' : 'edit')}>{view === 'edit' ? '👁 미리보기' : '✏️ 고치기'}</button>}
@@ -474,7 +474,7 @@ export function StudentPicksSection({ student, S, onOpenJeongsi }) {
           {reco && <button style={S.viewBtn} onClick={() => setShowReco((v) => !v)}>{showReco ? '추천 정리 접기' : '📄 추천 정리 보기'}</button>}
           {reco && <button style={S.viewBtn} disabled={!!dl} onClick={() => down('docx')}>{dl === 'docx' ? '만드는 중…' : 'Word로 받기'}</button>}
           {reco && <button style={S.viewBtn} disabled={!!dl} onClick={() => down('pdf')}>{dl === 'pdf' ? '만드는 중…' : 'PDF로 받기'}</button>}
-          {reco && <ShareRecoButton student={student} reco={reco} exam={data?.exam} shared={data?.shared_reco ? data : null}
+          {reco && <ShareRecoButton items={items} student={student} reco={reco} exam={data?.exam} shared={data?.shared_reco ? data : null}
             setShared={(sh) => setData((d) => ({ ...d, shared_reco: '', shared_exam: '', shared_at: null, seen_first_at: null, seen_last_at: null, seen_count: 0, ...(sh || {}) }))}
             onMsg={setNote} className="" style={S.viewBtn} />}
           {onOpenJeongsi && <button style={S.viewBtn} onClick={() => onOpenJeongsi({ exam: data?.exam, openTab: 'plan' })}>🎯 정시 가이드에서 고치기</button>}
@@ -500,9 +500,11 @@ export async function shareReco(sid, reco, exam) {
   if (!j.success) throw new Error(j.message || '공개 실패');
   return j.shared?.shared_reco ? j.shared : null;
 }
-export function ShareRecoButton({ student, reco, exam, shared, setShared, onMsg, style, className = 'btn' }) {
+export function ShareRecoButton({ student, reco, exam, shared, setShared, onMsg, style, className = 'btn', items = [] }) {
   const [busy, setBusy] = useState(false);
   if (!student?.id) return null;
+  // 공개한 뒤 성적이 바뀌어 판정이 다시 계산된 후보 — 학생이 보는 글은 공개할 때 그대로라 낡았을 수 있다
+  const after = shared?.shared_at ? items.filter((x) => x.rescoredAt && new Date(x.rescoredAt) > new Date(shared.shared_at)) : [];
   const stale = shared && shared.shared_reco !== reco;
   const run = async (text) => {
     if (text && !confirm(`지금 정리 글을 ${student.name} 학생에게 공개할까요?\n학생 열람 코드로 이 글과 Word·PDF를 볼 수 있습니다. 선생님 메모·내부 판단도 글에 있으면 그대로 보입니다.\n이후 고친 내용은 «다시 공개»해야 학생에게 보입니다.`)) return;
@@ -520,6 +522,12 @@ export function ShareRecoButton({ student, reco, exam, shared, setShared, onMsg,
       </button>
       {shared && <button className={className} style={style} disabled={busy} onClick={() => run('')}>공개 내리기</button>}
       {shared && <SeenBadge shared={shared} />}
+      {after.length > 0 && (
+        <div style={{ flexBasis: '100%', fontSize: 12, color: '#e0993f', marginTop: 4 }}>
+          ⚠ 학생에게 공개한 뒤 성적이 바뀌어 판정이 달라진 후보가 있습니다 — {after.slice(0, 4).map((x) => `${x.univ} ${x.dept} ${x.prevBand && x.prevBand !== x.band ? `${x.prevBand}→` : ''}${x.band || ''}`).join(', ')}{after.length > 4 ? ` 외 ${after.length - 4}개` : ''}.
+          학생 화면의 글은 저절로 바뀌지 않으니, 추천 정리 글을 고친 뒤 «다시 공개»하세요.
+        </div>
+      )}
     </>
   );
 }
