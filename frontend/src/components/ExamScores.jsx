@@ -164,6 +164,7 @@ export default function ExamScores({ student, S, onOpenJeongsi }) {
       const j = await r.json();
       if (!j.success) throw new Error(j.message || '저장 실패');
       await load(); setEdit(null);
+      window.dispatchEvent(new CustomEvent('ef-exam-scores-saved', { detail: { studentId: student.id } }));
       setMsg(`«${j.exam.exam}» 성적을 저장했습니다. 정시 가이드에서 이 학생을 고르면 그대로 불러옵니다.`);
     } catch (e) { setMsg(e.message); } finally { setBusy(''); }
   };

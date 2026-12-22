@@ -4,7 +4,7 @@ import { mdPreview } from '../mdPreview';
 import { readBrand } from '../brand';
 import { engHisGrades } from './JeongsiScore';
 import { engHisAt } from './JeongsiGuide';
-import { collegeSuneungGrades } from './JeongsiPredict';
+import { collegeSuneungGrades, loadJeongsiData, rescoreItems } from './JeongsiPredict';
 
 // 📌 정시 지원 후보 — 합격 판정(4년제)·전문대 찾기 표에서 «☆ 담기»로 고른 학과를 학생별로 저장하고(ef_jeongsi_picks),
 // 군별 정리 초안(규칙) → AI 로 다듬기 → 학생 기록(«정시 상담»)에 남긴다.
@@ -396,16 +396,46 @@ export function StudentPicksSection({ student, S, onOpenJeongsi }) {
   const [note, setNote] = useState('');
   const [dl, setDl] = useState('');
   const sid = student?.id;
+  const [rev, setRev] = useState(0);
+  // 위 «성적» 칸에서 저장하면 다시 불러와 판정을 새로 계산한다
+  useEffect(() => {
+    const on = (e) => { if (e.detail?.studentId === sid) setRev((n) => n + 1); };
+    window.addEventListener('ef-exam-scores-saved', on);
+    return () => window.removeEventListener('ef-exam-scores-saved', on);
+  }, [sid]);
   useEffect(() => {
     if (!sid) return;
     let off = false;
-    setData(null); setErr('');
-    fetch(`${API_BASE}/api/board/students/${sid}/jeongsi-picks`, { headers: { Authorization: `Bearer ${tok()}` } })
-      .then((r) => r.json())
-      .then((j) => { if (!off) { if (j.success) setData(j.picks); else setErr(j.message || '불러오지 못했습니다'); } })
-      .catch((e) => !off && setErr(e.message));
+    const H = { Authorization: `Bearer ${tok()}` };
+    if (!rev) setData(null);
+    setErr('');
+    (async () => {
+      try {
+        const j = await fetch(`${API_BASE}/api/board/students/${sid}/jeongsi-picks`, { headers: H }).then((r) => r.json());
+        if (off) return;
+        if (!j.success) { setErr(j.message || '불러오지 못했습니다'); return; }
+        setData(j.picks);
+        // 담을 때 성적과 지금 저장된 그 시험 성적이 다르면 판정을 다시 계산해 저장(정시 가이드와 같은 계산)
+        const p = j.picks;
+        if (!p?.items?.length || !p.exam) return;
+        const es = await fetch(`${API_BASE}/api/board/students/${sid}/exam-scores`, { headers: H }).then((r) => r.json()).catch(() => null);
+        const sc = es?.exams?.find((x) => x.exam === p.exam)?.scores;
+        if (!sc || off) return;
+        const D = await loadJeongsiData();
+        if (off || !D.sections?.length || (!D.rowsU && !D.rowsC)) return;
+        const { next, changed } = rescoreItems({ items: p.items, sc, ...D });
+        if (!changed) return;
+        const s = await fetch(`${API_BASE}/api/board/students/${sid}/jeongsi-picks`, {
+          method: 'PUT', headers: { ...H, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ exam: p.exam, items: next, reco: p.reco || '' }),
+        }).then((r) => r.json());
+        if (off || !s.success) return;
+        setData((d) => ({ ...d, ...s.picks }));
+        setNote(`🔄 «${p.exam}» 성적이 바뀌어 담은 후보 ${changed}개의 판정을 다시 계산했습니다.`);
+      } catch (e) { if (!off) setErr(e.message); }
+    })();
     return () => { off = true; };
-  }, [sid]);
+  }, [sid, rev]);
   const items = data?.items || [];
   const reco = data?.reco || '';
   const groups = [['가', '가군'], ['나', '나군'], ['다', '다군'], ['', '전문대']]

@@ -19,10 +19,8 @@ const num = (v) => { const m = String(v ?? '').replace(/,/g, '').match(/-?\d+(\.
 const fmt = (v, d = 1) => (v == null ? '-' : Number.isInteger(v) ? String(v) : v.toFixed(d));
 
 let dataPromise = null;
-function useIpgyeol(onAuthError) {
-  const [state, setState] = useState({ loading: true });
-  useEffect(() => {
-    if (!dataPromise) {
+function ipgyeolPromise() {
+  if (!dataPromise) {
       dataPromise = fetch(`${API_BASE}/api/jeongsi/ipgyeol`, { headers: { Authorization: `Bearer ${localStorage.getItem('ef_token')}` } })
         .then(async (r) => {
           if (r.status === 401) { dataPromise = null; return { auth: true }; }
@@ -31,9 +29,27 @@ function useIpgyeol(onAuthError) {
           return j;
         })
         .catch((e) => { dataPromise = null; return { error: e.message }; });
-    }
+  }
+  return dataPromise;
+}
+// 학생 관리 보드처럼 정시 가이드 밖에서 담은 후보를 다시 계산할 때 — 입결(위와 같은 캐시)·자료집 섹션을 한 번만 받는다
+let guidePromise = null;
+export function loadJeongsiData() {
+  if (!guidePromise) {
+    guidePromise = fetch(`${API_BASE}/api/jeongsi/guide`, { headers: { Authorization: `Bearer ${localStorage.getItem('ef_token')}` } })
+      .then((r) => r.json()).then((j) => (j.success ? j.sections || j.guide?.sections || null : null))
+      .catch(() => null)
+      .then((sec) => { if (!sec) guidePromise = null; return sec; });
+  }
+  return Promise.all([ipgyeolPromise(), guidePromise]).then(([d, sections]) => ({ rowsU: d?.univ?.rows, rowsC: d?.college?.rows, sections }));
+}
+
+function useIpgyeol(onAuthError) {
+  const [state, setState] = useState({ loading: true });
+  useEffect(() => {
+    const dp = ipgyeolPromise();
     let alive = true;
-    dataPromise.then((j) => { if (!alive) return; if (j.auth) onAuthError?.(); setState({ loading: false, ...j }); });
+    dp.then((j) => { if (!alive) return; if (j.auth) onAuthError?.(); setState({ loading: false, ...j }); });
     return () => { alive = false; };
   }, [onAuthError]);
   return state;
@@ -75,6 +91,26 @@ export function makeCollegeScorer(sc, sections) {
 // 성적이 바뀌면 담은 후보의 판정·«왜?»를 지금 성적으로 다시 계산해 저장한다(메모·담은 때는 그대로).
 // 학생을 바꾸는 동안에는 화면에 앞 학생 점수가 잠깐 남아 있으므로, 그 학생의 점수가 들어온 뒤에만 계산한다.
 const SAME_KEYS = ['band', 'diff', 'cut', 'summary', 'pros', 'cons', 'notes', 'my', 'chg', 'group', 'est'];
+// 담은 후보를 주어진 성적으로 다시 계산 — 정시 가이드(useRescorePicks)와 학생 관리 보드가 같이 쓴다
+export function rescoreItems({ items, sc, sections, rowsU, rowsC }) {
+  const U = makeUnivScorer(sc, sections), C = makeCollegeScorer(sc, sections);
+  const want = new Set(items.map((x) => x.key));
+  const found = new Map();
+  if (U.ready && rowsU) for (const r0 of rowsU) { const x = U.base(r0); const k = pickKey(x, 'univ'); if (want.has(k)) found.set(k, U.analyze(x)); }
+  if (rowsC) for (const r of rowsC) { const k = pickKey(r, 'college'); if (want.has(k)) found.set(k, C.full(r)); }
+  let changed = 0;
+  const next = items.map((x) => {
+    const r = found.get(x.key);
+    if (!r) return x; // 4년제인데 백분위가 아직 없거나, 자료에서 사라진 학과 → 그대로
+    if (x.kind === 'college' && r.my == null) return x;
+    const fresh = pickFromRow(r, x.kind);
+    const upd = { ...x, ...Object.fromEntries(SAME_KEYS.map((k) => [k, fresh[k]])) };
+    if (SAME_KEYS.some((k) => JSON.stringify(upd[k]) !== JSON.stringify(x[k]))) { changed++; return upd; }
+    return x;
+  });
+  return { next, changed };
+}
+
 export function useRescorePicks({ picks, sc, sections, student, onAuthError }) {
   const d = useIpgyeol(onAuthError);
   const scOwner = useRef(student?.id ?? null);
@@ -88,21 +124,7 @@ export function useRescorePicks({ picks, sc, sections, student, onAuthError }) {
     // 자료집(sections)이 있어야 2027 모집군·«왜?»가 표와 같게 나온다
     if (!sid || !loaded || !items.length || !sections?.length || scOwner.current !== sid || (!rowsU && !rowsC)) return;
     const t = setTimeout(() => {
-      const U = makeUnivScorer(sc, sections), C = makeCollegeScorer(sc, sections);
-      const want = new Set(items.map((x) => x.key));
-      const found = new Map();
-      if (U.ready && rowsU) for (const r0 of rowsU) { const x = U.base(r0); const k = pickKey(x, 'univ'); if (want.has(k)) found.set(k, U.analyze(x)); }
-      if (rowsC) for (const r of rowsC) { const k = pickKey(r, 'college'); if (want.has(k)) found.set(k, C.full(r)); }
-      let changed = 0;
-      const next = items.map((x) => {
-        const r = found.get(x.key);
-        if (!r) return x; // 4년제인데 백분위가 아직 없거나, 자료에서 사라진 학과 → 그대로
-        if (x.kind === 'college' && r.my == null) return x;
-        const fresh = pickFromRow(r, x.kind);
-        const upd = { ...x, ...Object.fromEntries(SAME_KEYS.map((k) => [k, fresh[k]])) };
-        if (SAME_KEYS.some((k) => JSON.stringify(upd[k]) !== JSON.stringify(x[k]))) { changed++; return { ...upd, rescoredAt: new Date().toISOString().slice(0, 16) }; }
-        return x;
-      });
+      const { next, changed } = rescoreItems({ items, sc, sections, rowsU, rowsC });
       if (changed) picks.replaceItems(next, changed);
     }, 600);
     return () => clearTimeout(t);
