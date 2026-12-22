@@ -54,9 +54,7 @@ export function normalizeAdigaTable(g) {
   return { cols, head, rows };
 }
 
-function buildUniv() {
-  const dir = path.join(OUT, "adiga-jeongsi-raw");
-  if (!existsSync(dir)) { console.warn("4년제 원본 없음 — scrape-adiga-jeongsi.mjs 먼저"); return null; }
+function readUnivRows(dir) {
   const rows = []; const sig = new Map(); const seen = new Set(); let missCols = 0;
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".json"))) {
     const u = JSON.parse(readFileSync(path.join(dir, f), "utf8"));
@@ -75,11 +73,46 @@ function buildUniv() {
       }
     }
   }
+  return { rows, sig, missCols };
+}
+// 같은 모집단위 찾기: 대학 코드 + 학과명(띄어쓰기 무시) + 전형명. 전형명이 해마다 조금 바뀌면 학과명만 같은 행이 하나일 때 그것.
+const dk = (s) => String(s ?? "").replace(/\s/g, "");
+function histIndex(rows) {
+  const exact = new Map(), byDept = new Map();
+  for (const r of rows) {
+    exact.set(`${r.unvCd}|${dk(r.dept)}|${dk(r.type)}`, r);
+    const k = `${r.unvCd}|${dk(r.dept)}`; byDept.set(k, [...(byDept.get(k) || []), r]);
+  }
+  return (r) => exact.get(`${r.unvCd}|${dk(r.dept)}|${dk(r.type)}`) || ((byDept.get(`${r.unvCd}|${dk(r.dept)}`) || []).length === 1 ? byDept.get(`${r.unvCd}|${dk(r.dept)}`)[0] : null);
+}
+function buildUniv() {
+  const dir = path.join(OUT, "adiga-jeongsi-raw");
+  if (!existsSync(dir)) { console.warn("4년제 원본 없음 — scrape-adiga-jeongsi.mjs 먼저"); return null; }
+  const { rows, sig, missCols } = readUnivRows(dir);
+  // 다개년 추이: ADIGA_SYR=2025·2024 로 받은 원본이 있으면 행마다 hist { 2025: {pct50,pct70,recruit,rate,fill}, … }
+  const years = [];
+  // HIST_YEARS= (빈 값)이면 추이를 붙이지 않는다 — 수집이 덜 끝났을 때
+  const HY = (process.env.HIST_YEARS ?? "2025,2024,2023").split(",").filter(Boolean).map(Number);
+  for (const y of HY) {
+    const d = path.join(OUT, `adiga-jeongsi-raw-${y}`);
+    if (!existsSync(d)) continue;
+    const find = histIndex(readUnivRows(d).rows);
+    let hit = 0;
+    for (const r of rows) {
+      const h = find(r);
+      if (!h) continue;
+      r.hist = r.hist || {};
+      r.hist[y] = { pct50: h.pct50, pct70: h.pct70, recruit: h.recruit, rate: h.rate, fill: h.fill, group: h.group };
+      hit++;
+    }
+    years.push(y);
+    console.log(`  ${y} 입결 붙은 행 ${hit} / ${rows.length}`);
+  }
   console.log(`4년제: 정시 ${rows.length}행 · 대학 ${new Set(rows.map((r) => r.unvCd)).size}곳 · 백분위 70%컷 있는 행 ${rows.filter((r) => r.pct70 != null).length} · 군 없는 행 ${rows.filter((r) => !r.group).length}`);
   if (missCols) console.warn(`  ⚠ «백분위 70% 평균백분위» 칸을 못 찾은 표 ${missCols}개`);
   console.log("고른 칸(머리글) 종류:");
   [...sig.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).forEach(([h, c]) => console.log(`  ${c}× ${h}`));
-  return { source: "대학어디가(한국대학교육협의회) adiga.kr 대학별 입시결과 — 2026학년도 정시", year: 2026, rows };
+  return { source: `대학어디가(한국대학교육협의회) adiga.kr 대학별 입시결과 — 2026학년도 정시${years.length ? ` (추이: ${years.join("·")})` : ""}`, year: 2026, histYears: years, rows };
 }
 
 // ── 전문대(전문대학포털 정시) ──
@@ -166,7 +199,11 @@ function buildCollege() {
       if (m) {
         const w = {};
         for (const [k] of RATIO) { const v = num(m[k]); if (v) w[k] = v; }
-        r.m27 = { w, years: num(m.years) };
+        // 2027 정시 모집인원(주간/야간, 이 전형) — 수시 이월은 빠진 계획 인원. 0 이면 «수시 이월로만 뽑음».
+        // (결과 자료의 quota 는 학과 입학정원이라 정시 인원이 아니다)
+        const seats = m27.find(r.univ, r.dept).rows.filter((x) => sameType(r.type, x))
+          .reduce((t, x) => t + (num(r.dayNight === "야간" ? x.night : x.day) || 0), 0);
+        r.m27 = { w, years: num(m.years), quota: seats };
       }
     }
     console.log(`  2027 반영비율 붙은 행 ${rows.filter((r) => r.m27).length}`);

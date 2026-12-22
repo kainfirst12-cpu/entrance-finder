@@ -11,9 +11,9 @@ import path from "path";
 import { REPO, OUT, sleep, parseGrid, mergeCookies } from "./lib.mjs";
 
 const BASE = "https://www.adiga.kr";
-const SYR = "2026";
+const SYR = process.env.ADIGA_SYR || "2026"; // 다개년 추이: ADIGA_SYR=2025 → out/adiga-jeongsi-raw-2025/
 const CODES = (process.env.ADIGA_CODES || "05,03,06").split(","); // 04(논술)·07 은 정시 행이 없다
-const RAW = path.join(OUT, "adiga-jeongsi-raw"); mkdirSync(RAW, { recursive: true });
+const RAW = path.join(OUT, SYR === "2026" ? "adiga-jeongsi-raw" : `adiga-jeongsi-raw-${SYR}`); mkdirSync(RAW, { recursive: true });
 const list = JSON.parse(readFileSync(path.join(REPO, "backend/data/adiga/univ-list.json"), "utf8")).universities;
 
 let cookie = "", csrf = "";

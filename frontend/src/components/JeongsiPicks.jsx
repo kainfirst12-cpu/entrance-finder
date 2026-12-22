@@ -77,7 +77,8 @@ export function pickFromRow(r, kind) {
     key: pickKey(r, kind), kind, univ: r.univ, dept: r.dept, type: r.type, group: kind === 'college' ? '' : r.group,
     region: r.region, est: r.est, band: r.b?.label || '', basis: r.basis || '',
     diff: kind === 'college' ? null : r.diff, cut: kind === 'college' ? null : r.pct70, avg: r.avg ?? null, min: r.min ?? null,
-    rate: r.rate ?? null, recruit: kind === 'college' ? r.quota ?? null : r.recruit ?? null, my: kind === 'college' ? r.my ?? null : null,
+    rate: r.rate ?? null, recruit: kind === 'college' ? r.quota27 ?? null : r.recruit ?? null, my: kind === 'college' ? r.my ?? null : null,
+    prob: r.prob ?? null, recruitYear: kind === 'college' ? 2027 : 2026,
     summary: an.summary || '', pros: an.pros || [], cons: an.cons || [], notes: an.notes || [], chg, memo: '',
     addedAt: new Date().toISOString().slice(0, 16),
   };
@@ -213,7 +214,7 @@ export function buildDraft({ student, exam, sc, items, plan = {}, sections = nul
         const pk = findPick(e, 'univ');
         if (pk) chosen.add(pk.key);
         const d = numOf(e.mine) != null && numOf(e.cut) != null ? Math.round((numOf(e.mine) - numOf(e.cut)) * 100) / 100 : null;
-        L.push(`| ${g}군 | ${e.univ} | ${e.unit || ''} | ${e.cut || ''} | ${e.mine || ''} | ${d == null ? '' : sg(d)} | ${ywVerdict(d)} | ${pk ? `${pk.band}${pk.diff != null ? ` (${sg(pk.diff)})` : ''}` : '담은 후보에 없음'} | ${ehLine(e.univ, e.unit) || '-'} | ${String(e.memo || '').replace(/\|/g, '/')} |`);
+        L.push(`| ${g}군 | ${e.univ} | ${e.unit || ''} | ${e.cut || ''} | ${e.mine || ''} | ${d == null ? '' : sg(d)} | ${ywVerdict(d)} | ${pk ? `${pk.band}${pk.diff != null ? ` (${sg(pk.diff)})` : ''}${pk.prob != null ? ` · 약 ${pk.prob}%` : ''}` : '담은 후보에 없음'} | ${ehLine(e.univ, e.unit) || '-'} | ${String(e.memo || '').replace(/\|/g, '/')} |`);
         if (d != null && d < -3) warn.push(`조합 탭 ${g}군 «${e.univ} ${e.unit || ''}»은 유웨이 지원가능점수와의 차이가 ${sg(d)}점인 상향입니다 — 같은 군에 안전판이 없으면 위험합니다.`);
         if (pk && ['안정', '적정'].includes(pk.band) && d != null && d < -3) warn.push(`${g}군 «${e.univ} ${e.unit || ''}»: 어디가 작년 70%컷으로는 ${pk.band}인데 유웨이는 상향 — 올해 반영비율·환산 방식에서 불리할 수 있으니 유웨이 쪽을 더 무겁게 보세요.`);
         if (d == null) warn.push(`조합 탭 ${g}군 «${e.univ} ${e.unit || ''}»에 유웨이 지원가능점수·내 환산점수가 비어 있습니다 — 입시매니저 점수로 한 번 더 확인하세요.`);
@@ -234,7 +235,7 @@ export function buildDraft({ student, exam, sc, items, plan = {}, sections = nul
     const nums = x.kind === 'college'
       ? [x.basis && `${x.basis} 기준`, collegeMy(x) != null && `내 ${collegeMy(x)}등급${x.my != null && collegeMy(x) !== x.my ? `(판정은 담을 때 ${x.my}등급 기준)` : ''}`, x.avg != null && `합격자 평균 ${x.avg}`, x.min != null && `최저 ${x.min}`]
       : [x.diff != null && `컷 대비 ${sg(x.diff)}`, x.cut != null && `70%컷 ${x.cut}`];
-    const meta = [...nums, x.rate > 0 && `경쟁률 ${x.rate}:1`, x.recruit > 0 && `모집 ${x.recruit}명`, x.est, x.region].filter(Boolean).join(' · ');
+    const meta = [x.prob != null && `합격 가능성 약 ${x.prob}%`, ...nums, x.rate > 0 && `경쟁률 ${x.rate}:1`, x.recruit != null && (x.kind === 'college' ? (x.recruitYear === 2027 ? `2027 정시 계획 ${x.recruit}명${x.recruit ? '' : '(수시 이월로만 모집)'}` : '') : x.recruit > 0 && `2026 모집 ${x.recruit}명`), x.est, x.region].filter(Boolean).join(' · ');
     const out = [`${i + 1}. ${chosen.has(x.key) ? '✅ ' : ''}**${x.univ} ${x.dept}** (${x.type || ''}) — ${x.band || '판정 없음'}${meta ? ` · ${meta}` : ''}`];
     x.pros.filter(fresh).slice(0, 4).forEach((t) => out.push(`   - 👍 ${t}`));
     // 2027 변경은 아래 🔄 한 줄로 모은다(표의 «2027 칸을 눌러» 안내는 글에서 뺌)
@@ -356,6 +357,7 @@ export function PicksPanel({ picks, sc, exam, plan, sections }) {
                     <div style={{ display: 'flex', gap: 6, alignItems: 'baseline' }}>
                       <b style={{ color: BAND_COLOR[x.band] || '#8b95a5', minWidth: 34 }}>{x.band || '-'}</b>
                       <span style={{ flex: 1 }}>{x.univ} <b>{x.dept}</b> <span style={{ color: '#8b95a5', fontSize: 11 }}>{x.type}{x.diff != null ? ` · ${sg(x.diff)}` : ''}</span></span>
+                      {x.prob != null && <span style={{ fontSize: 11.5, whiteSpace: 'nowrap', fontWeight: 700 }} title="작년 입결 분포로 어림한 합격 가능성(참고)">약 {x.prob}%</span>}
                       <span style={{ fontSize: 11, whiteSpace: 'nowrap' }}><span style={{ color: '#3fb27f' }}>▲{x.pros.length}</span> <span style={{ color: '#e05b7a' }}>▼{x.cons.length}</span></span>
                       <button type="button" title="후보에서 빼기" onClick={() => remove(x.key)} style={{ background: 'none', border: 0, color: '#e05b7a', cursor: 'pointer' }}>✕</button>
                     </div>
@@ -460,7 +462,7 @@ export function StudentPicksSection({ student, S, onOpenJeongsi }) {
               {!xs.length && <div style={{ fontSize: 12, color: '#e0993f' }}>비어 있음</div>}
               {xs.map((x) => (
                 <div key={x.key} style={{ fontSize: 12.5, padding: '3px 0', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
-                  <b style={{ color: BAND_COLOR[x.band] || '#9db0bd' }}>{x.band || '-'}</b> {x.univ} <b>{x.dept}</b>
+                  <b style={{ color: BAND_COLOR[x.band] || '#9db0bd' }}>{x.band || '-'}</b>{x.prob != null && <span style={{ color: '#9db0bd' }}> 약 {x.prob}%</span>} {x.univ} <b>{x.dept}</b>
                   {x.diff != null && <span style={{ color: '#9db0bd' }}> ({x.diff > 0 ? '+' : ''}{x.diff})</span>}
                   {x.memo && <div style={{ color: '#9db0bd', fontSize: 11.5 }}>📝 {x.memo}</div>}
                 </div>

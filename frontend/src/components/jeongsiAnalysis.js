@@ -270,7 +270,10 @@ export function analyzeCollegeRow(r, mySn, myHs) {
     else if (r.rate < 2) pros.push(`경쟁률 ${r.rate}:1 — 지원이 적었던 학과`);
     else if (r.rate >= 6) cons.push(`경쟁률 ${r.rate}:1 — 지원이 몰린 학과`);
   }
-  if (r.quota != null && r.quota > 0 && r.quota <= 5) notes.push(`정시 모집 ${r.quota}명 — 인원이 적어 해마다 합격선이 크게 흔들림`);
+  // r.quota 는 결과 자료의 학과 입학정원 — 정시 인원은 2027 전형방법의 계획 인원(quota27)
+  const q27 = r.quota27 ?? r.m27?.quota ?? null;
+  if (q27 === 0) cons.push('2027 정시 계획 인원 0명 — 수시에서 못 채운 인원(이월)이 있어야 정시로 뽑음');
+  else if (q27 != null && q27 <= 5) notes.push(`2027 정시 계획 ${q27}명 — 수시 이월만큼 늘 수 있지만 인원이 적어 합격선이 크게 흔들림`);
   if (r.dayNight === '야간') notes.push('야간 과정');
   const chg = r.chg2027?.find((c) => c.strong && c.title !== '전형요소별 반영비율 변경');
   if (chg) cons.push(`${chg.title}: ${chg.text}`);
