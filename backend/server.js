@@ -11,7 +11,7 @@ import {
   upsertStudentByName, addFile, getFile, deleteFile, getFileStudentOwner,
   listPlacements, addPlacement, deletePlacement, getPlacementOwner,
   listExamScores, saveExamScores, deleteExamScores, getExamScoresOwner,
-  getJeongsiPicks, saveJeongsiPicks, shareJeongsiReco, getSharedJeongsiReco,
+  getJeongsiPicks, saveJeongsiPicks, shareJeongsiReco, getSharedJeongsiReco, markJeongsiRecoSeen,
   listSuhaeng, getSuhaeng, createSuhaeng, deleteSuhaeng, getSuhaengOwner,
   setStudentCode, getStudentByCode, getStudentDossier,
   getStudentIdByCode, countStudentUploads, deleteStudentUpload,
@@ -2759,6 +2759,7 @@ app.get('/api/student-view/:code/jeongsi-reco/:format', async (req, res) => {
     if (!sid) return res.status(404).json({ success: false, message: '해당 코드의 학생을 찾을 수 없습니다' });
     const jr = await getSharedJeongsiReco(sid);
     if (!jr) return res.status(404).json({ success: false, message: '선생님이 공개한 추천 정리가 없습니다' });
+    await markJeongsiRecoSeen(sid);
     const { rows } = await getPool().query('SELECT name FROM ef_students WHERE id = $1', [sid]);
     await sendRecoFile(res, { markdown: jr.text, format: req.params.format === 'pdf' ? 'pdf' : 'docx', studentName: rows[0]?.name, exam: jr.exam, brand: normalizeBrand(jr.brand) });
   } catch (e) {

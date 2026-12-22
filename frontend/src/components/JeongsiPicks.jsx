@@ -421,7 +421,7 @@ export function StudentPicksSection({ student, S, onOpenJeongsi }) {
           {reco && <button style={S.viewBtn} disabled={!!dl} onClick={() => down('docx')}>{dl === 'docx' ? '만드는 중…' : 'Word로 받기'}</button>}
           {reco && <button style={S.viewBtn} disabled={!!dl} onClick={() => down('pdf')}>{dl === 'pdf' ? '만드는 중…' : 'PDF로 받기'}</button>}
           {reco && <ShareRecoButton student={student} reco={reco} exam={data?.exam} shared={data?.shared_reco ? data : null}
-            setShared={(sh) => setData((d) => ({ ...d, shared_reco: sh?.shared_reco || '', shared_exam: sh?.shared_exam || '', shared_at: sh?.shared_at || null }))}
+            setShared={(sh) => setData((d) => ({ ...d, shared_reco: '', shared_exam: '', shared_at: null, seen_first_at: null, seen_last_at: null, seen_count: 0, ...(sh || {}) }))}
             onMsg={setNote} className="" style={S.viewBtn} />}
           {onOpenJeongsi && <button style={S.viewBtn} onClick={() => onOpenJeongsi({ exam: data?.exam, openTab: 'plan' })}>🎯 정시 가이드에서 고치기</button>}
           {!reco && <span style={{ fontSize: 12, color: '#9db0bd' }}>추천 정리 글은 아직 없습니다 — 정시 가이드에서 «추천 정리 초안 만들기»를 누르세요.</span>}
@@ -465,6 +465,24 @@ export function ShareRecoButton({ student, reco, exam, shared, setShared, onMsg,
         {busy ? '⏳…' : shared ? (stale ? '👀 고친 글로 다시 공개' : `👀 학생 공개 중 (${when})`) : '👀 학생에게 공개'}
       </button>
       {shared && <button className={className} style={style} disabled={busy} onClick={() => run('')}>공개 내리기</button>}
+      {shared && <SeenBadge shared={shared} />}
     </>
+  );
+}
+
+// 학생이 공개본을 봤는지 — 학생 열람 코드 화면을 열거나 파일을 받으면 남는다
+const fmtWhen = (t) => new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+export function SeenBadge({ shared }) {
+  const seen = !!shared?.seen_first_at;
+  const tip = seen
+    ? `처음 확인 ${fmtWhen(shared.seen_first_at)} · 마지막 ${fmtWhen(shared.seen_last_at || shared.seen_first_at)} · ${shared.seen_count || 1}번 열어 봄`
+    : '학생이 아직 학생 열람 코드 화면에서 이 글을 열지 않았습니다';
+  return (
+    <span title={tip} style={{
+      fontSize: 12, fontWeight: 700, padding: '3px 9px', borderRadius: 999, whiteSpace: 'nowrap',
+      color: seen ? '#3fb27f' : '#d4a640', border: `1px solid ${seen ? 'rgba(63,178,127,0.5)' : 'rgba(212,166,64,0.5)'}`,
+    }}>
+      {seen ? `✅ 학생 확인 ${fmtWhen(shared.seen_last_at || shared.seen_first_at)}${shared.seen_count > 1 ? ` (${shared.seen_count}번)` : ''}` : '⏳ 학생 아직 안 봄'}
+    </span>
   );
 }

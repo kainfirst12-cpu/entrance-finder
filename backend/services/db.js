@@ -225,6 +225,10 @@ export async function initDb() {
     await pool.query(`ALTER TABLE ef_jeongsi_picks ADD COLUMN IF NOT EXISTS shared_exam TEXT NOT NULL DEFAULT '';`);
     await pool.query(`ALTER TABLE ef_jeongsi_picks ADD COLUMN IF NOT EXISTS shared_brand JSONB;`);
     await pool.query(`ALTER TABLE ef_jeongsi_picks ADD COLUMN IF NOT EXISTS shared_at TIMESTAMPTZ;`);
+    // 학생 확인 — 공개본을 학생이 처음·마지막으로 본 때와 횟수(다시 공개하면 0부터)
+    await pool.query(`ALTER TABLE ef_jeongsi_picks ADD COLUMN IF NOT EXISTS seen_first_at TIMESTAMPTZ;`);
+    await pool.query(`ALTER TABLE ef_jeongsi_picks ADD COLUMN IF NOT EXISTS seen_last_at TIMESTAMPTZ;`);
+    await pool.query(`ALTER TABLE ef_jeongsi_picks ADD COLUMN IF NOT EXISTS seen_count INTEGER NOT NULL DEFAULT 0;`);
     // 수행평가 아카이브 — 업로드 자료의 AI 정리본을 분야·주제·학교별로 보관
     await pool.query(`
       CREATE TABLE IF NOT EXISTS ef_suhaeng (

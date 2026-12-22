@@ -264,6 +264,7 @@ export async function getStudentByCode(code) {
     listRoadmaps(student.id),
   ]);
   const jr = await getSharedJeongsiReco(student.id);
+  if (jr) await markJeongsiRecoSeen(student.id);
   const jeongsiReco = jr ? { text: jr.text, exam: jr.exam, shared_at: jr.shared_at } : null;
   return { student, records, placements, uploads, roadmaps, jeongsiReco };
 }
@@ -339,7 +340,7 @@ export async function getRecordOwner(recordId) {
 
 // ── 정시 지원 후보(학생당 한 줄) ──
 export async function getJeongsiPicks(studentId) {
-  const { rows } = await getPool().query(`SELECT exam, items, reco, updated_at, shared_reco, shared_exam, shared_at FROM ef_jeongsi_picks WHERE student_id = $1`, [studentId]);
+  const { rows } = await getPool().query(`SELECT exam, items, reco, updated_at, shared_reco, shared_exam, shared_at, seen_first_at, seen_last_at, seen_count FROM ef_jeongsi_picks WHERE student_id = $1`, [studentId]);
   return rows[0] || { exam: '', items: [], reco: '', updated_at: null, shared_reco: '', shared_exam: '', shared_at: null };
 }
 // 학생 공개본 저장(reco 가 빈 글이면 공개 중단). 후보를 아직 저장한 적 없는 학생도 줄을 만든다.
@@ -348,10 +349,17 @@ export async function shareJeongsiReco(studentId, { reco = '', exam = '', brand 
   const { rows } = await getPool().query(
     `INSERT INTO ef_jeongsi_picks (student_id, shared_reco, shared_exam, shared_brand, shared_at) VALUES ($1,$2,$3,$4::jsonb,$5)
      ON CONFLICT (student_id) DO UPDATE SET shared_reco = EXCLUDED.shared_reco, shared_exam = EXCLUDED.shared_exam,
-       shared_brand = EXCLUDED.shared_brand, shared_at = EXCLUDED.shared_at
-     RETURNING shared_reco, shared_exam, shared_at`,
+       shared_brand = EXCLUDED.shared_brand, shared_at = EXCLUDED.shared_at,
+       seen_first_at = NULL, seen_last_at = NULL, seen_count = 0
+     RETURNING shared_reco, shared_exam, shared_at, seen_first_at, seen_last_at, seen_count`,
     [studentId, on ? reco : '', on ? exam : '', on && brand ? JSON.stringify(brand) : null, on ? new Date() : null]);
   return rows[0];
+}
+// 학생이 공개본을 봤다고 남긴다(학생 화면을 열 때·파일을 받을 때)
+export async function markJeongsiRecoSeen(studentId) {
+  await getPool().query(
+    `UPDATE ef_jeongsi_picks SET seen_first_at = COALESCE(seen_first_at, now()), seen_last_at = now(), seen_count = seen_count + 1
+     WHERE student_id = $1 AND shared_reco <> ''`, [studentId]);
 }
 // 학생 열람용 — 공개한 글만
 export async function getSharedJeongsiReco(studentId) {
