@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { API_BASE } from '../apiBase';
 import { buildChangeIndex } from './jeongsi2027Changes';
 import { reflectWeights } from './JeongsiGuide';
+import { locate } from './JeongsiScore';
 import { FIELDS, inField, matchQ, UnivChips, pickKey } from './JeongsiPicks';
 import { estType, isBranch, isEdu, REGION_GROUPS, inRegionGroup, buildUwayLookup, analyzeRow, analyzeCollegeRow } from './jeongsiAnalysis';
 
@@ -205,6 +206,13 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
   const lookup = useMemo(() => (sections?.length ? buildUwayLookup(sections, reflectWeights) : null), [sections]);
   const rows = d.univ?.rows || [];
   const p = { k: num(sc.kPct), m: num(sc.mPct), t: num(sc.tPct) };
+  // 영어·한국사: 성적표 등급이 우선, 원점수만 넣었으면(모의고사) 2027 등급컷으로 등급을 구해 «왜?» 분석에 쓴다
+  const scE = useMemo(() => {
+    const g = (id, raw) => { const sec = sections?.find((s) => s.id === id); const v = num(raw); return sec && v != null ? locate(sec, v)?.grade : null; };
+    const eng = sc.eng || g('cut-english', sc.engRaw);
+    const hisGrade = sc.hisGrade || g('cut-history', sc.hisRaw);
+    return { ...sc, ...(eng ? { eng: String(eng) } : {}), ...(hisGrade ? { hisGrade: String(hisGrade) } : {}) };
+  }, [sc, sections]);
   const ready = p.k != null && p.m != null && p.t != null;
   const mine = ready ? Math.round(((p.k + p.m + p.t) / 3) * 100) / 100 : null;
   const regions = useMemo(() => [...new Set(rows.map((r) => r.region).filter(Boolean))].sort(), [rows]);
@@ -230,10 +238,10 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
         && (!f.univs.length || f.univs.includes(r.univ))
         && inField(r.dept, f.field)
         && (f.mine ? picks?.has(pickKey(r, 'univ')) : (!ready || near == null || (r.diff != null && Math.abs(r.diff) <= near))))
-      .map((r) => (ready && !r.practical ? { ...r, an: analyzeRow(r, sc, mine, lookup) } : r))
+      .map((r) => (ready && !r.practical ? { ...r, an: analyzeRow(r, scE, mine, lookup) } : r))
       .filter((r) => !f.lean || (r.an && (f.lean === 'pro' ? r.an.pros.length > r.an.cons.length : r.an.cons.length === 0)))
       .sort((a, b) => (b.pct70 ?? -1) - (a.pct70 ?? -1));
-  }, [rows, mine, f.region, f.q, f.near, f.chg, f.rg, f.est, f.kind, f.lean, f.univs, f.field, f.mine, picks?.items, ready, changesFor, lookup, sc]);
+  }, [rows, mine, f.region, f.q, f.near, f.chg, f.rg, f.est, f.kind, f.lean, f.univs, f.field, f.mine, picks?.items, ready, changesFor, lookup, scE]);
   const list = useMemo(() => base.filter((r) => (!f.group || r.group === f.group) && (!f.band || r.b?.label === f.band)), [base, f.group, f.band]);
   const chance = useMemo(() => {
     const m = new Map();

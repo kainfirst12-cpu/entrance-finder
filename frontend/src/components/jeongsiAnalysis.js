@@ -181,7 +181,7 @@ export function analyzeRow(r, sc, mine, lookup) {
   if (u.english && myE != null) {
     const how = u.english[2], v = n(u.english[2 + myE]), top = n(u.english[3]);
     if (v != null) {
-      if (/감산|감점/.test(how)) (v <= -3 ? cons : notes).push(`영어 ${myE}등급 = 이 대학 ${v}점 감산`);
+      if (/감산|감점/.test(how)) { if (v < 0) (v <= -3 ? cons : notes).push(`영어 ${myE}등급 = 이 대학 ${v}점 감산`); }
       else if (top != null && top - v > 0) ((top - v) / top >= 0.05 ? cons : notes).push(`영어 ${myE}등급 = 이 대학 ${v}점(1등급 ${top}점, ${r1(top - v)}점 손해)`);
     }
   }
