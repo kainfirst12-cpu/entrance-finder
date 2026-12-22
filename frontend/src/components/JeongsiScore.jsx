@@ -30,11 +30,25 @@ export function locate(sec, score) {
   return { ...find(sIdx, pIdx), last: find(s26, p26), max: top ? num(top[sIdx]) : null, raw };
 }
 
+// 등급만 아는 과목(수능 성적표의 영어·한국사는 원점수 없이 등급만 나옴) → 그 등급까지 상위 누적 %
+export function locateGrade(sec, grade) {
+  const gnum = Number(grade);
+  if (!sec || !(gnum >= 1 && gnum <= 9)) return null;
+  const c = (name) => sec.columns.findIndex((x) => x === name);
+  const pIdx = c('2027 비율');
+  let cum = 0;
+  for (const r of sec.rows.filter((r) => /^\d등급$/.test(r[0]))) {
+    cum += num(r[pIdx]) || 0;
+    if (Number(r[0][0]) === gnum) return { grade: gnum, cumTop: Math.round(cum * 100) / 100, raw: true, byGrade: true };
+  }
+  return { grade: gnum, cumTop: null, raw: true, byGrade: true };
+}
+
 const SUBJ = [
   { k: 'kor', id: 'cut-korean', label: '국어 표준점수' },
   { k: 'math', id: 'cut-math', label: '수학 표준점수' },
-  { k: 'engRaw', id: 'cut-english', label: '영어 원점수' },
-  { k: 'hisRaw', id: 'cut-history', label: '한국사 원점수' },
+  { k: 'engRaw', id: 'cut-english', label: '영어 원점수', gk: 'eng' },
+  { k: 'hisRaw', id: 'cut-history', label: '한국사 원점수', gk: 'hisGrade' },
 ];
 
 export function ScoreTab({ g, sc, setSc }) {
@@ -42,19 +56,25 @@ export function ScoreTab({ g, sc, setSc }) {
   const inquiry = cuts.filter((s) => !['cut-korean', 'cut-math', 'cut-english', 'cut-history'].includes(s.id));
   const sec = (id) => cuts.find((s) => s.id === id);
   const lines = [
-    ...SUBJ.map((x) => ({ label: x.label.replace(/ (표준|원)점수/, ''), sec: sec(x.id), v: num(sc[x.k]) })),
+    ...SUBJ.map((x) => ({ label: x.label.replace(/ (표준|원)점수/, ''), sec: sec(x.id), v: num(sc[x.k]), g: x.gk ? sc[x.gk] : null })),
     ...[1, 2].map((i) => ({ label: `탐구${i} ${sec(sc[`inq${i}`])?.subject || ''}`, sec: sec(sc[`inq${i}`]), v: num(sc[`inq${i}Score`]) })),
   ];
-  const results = lines.map((l) => ({ ...l, r: l.sec && l.v != null ? locate(l.sec, l.v) : null }));
+  // 원점수가 있으면 원점수로, 없으면 저장된 등급(성적표 값)으로
+  const results = lines.map((l) => ({ ...l, r: l.sec && l.v != null ? locate(l.sec, l.v) : (l.sec && l.g ? locateGrade(l.sec, l.g) : null) }));
   const [open, setOpen] = [sc.openCut || '', (v) => setSc({ ...sc, openCut: v })];
   const openSec = sec(open);
   return (
     <>
       <div style={box}>
-        <b>수능 성적 넣기</b> <span style={{ fontSize: 12, color: '#8b95a5' }}>— 국어·수학·탐구는 표준점수, 영어·한국사는 원점수(유웨이 입시매니저 입력 방식과 같음)</span>
+        <b>수능 성적 넣기</b> <span style={{ fontSize: 12, color: '#8b95a5' }}>— 국어·수학·탐구는 표준점수, 영어·한국사는 원점수 또는 성적표 등급(수능 성적표에는 등급만 나옵니다)</span>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
           {SUBJ.map((x) => (
-            <label key={x.k} style={{ fontSize: 12 }}>{x.label}<br /><input style={{ ...inp, width: 100 }} value={sc[x.k] || ''} onChange={(e) => setSc({ ...sc, [x.k]: e.target.value })} /></label>
+            <label key={x.k} style={{ fontSize: 12 }}>{x.gk ? `${x.label.replace(' 원점수', '')} 원점수 또는 등급` : x.label}<br />
+              <input style={{ ...inp, width: x.gk ? 70 : 100 }} placeholder={x.gk ? '원점수' : ''} value={sc[x.k] || ''} onChange={(e) => setSc({ ...sc, [x.k]: e.target.value })} />
+              {x.gk && <>{' '}<select style={inp} value={sc[x.gk] || ''} onChange={(e) => setSc({ ...sc, [x.gk]: e.target.value })}>
+                <option value="">등급</option>{[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option key={n} value={n}>{n}등급</option>)}
+              </select></>}
+            </label>
           ))}
           {[1, 2].map((i) => (
             <label key={i} style={{ fontSize: 12 }}>탐구{i} 과목·표준점수<br />
@@ -74,7 +94,7 @@ export function ScoreTab({ g, sc, setSc }) {
           <tbody>{results.map((x, i) => (
             <tr key={i}>
               <td style={td}>{x.label}</td>
-              <td style={td}>{x.v ?? '-'}</td>
+              <td style={td}>{x.v ?? (x.r?.byGrade ? '성적표 등급' : '-')}</td>
               <td style={{ ...td, fontWeight: 700, color: '#d4a640' }}>{x.r?.grade ? `${x.r.grade}등급` : '-'}</td>
               <td style={td}>{x.r?.cumTop != null ? `상위 ${x.r.cumTop}% 안` : '-'}</td>
               <td style={td}>{x.r?.raw ? '-' : (x.r?.max ?? '-')}</td>
