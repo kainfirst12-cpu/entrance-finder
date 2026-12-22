@@ -392,7 +392,8 @@ export default function App() {
   const openJeongsi = role === 'admin' ? (student, x) => {
     try {
       const cur = JSON.parse(localStorage.getItem('ef_jeongsi_plan') || '{}');
-      localStorage.setItem('ef_jeongsi_plan', JSON.stringify({ ...cur, student: { id: student.id, name: student.name, school: student.school || '' }, exam: x.exam, sc: { ...x.scores }, openTab: 'predict' }));
+      // x.scores 가 없으면(지원 후보 칸에서 열 때) 보던 성적을 그대로 두고, openTab 으로 열 탭을 고른다
+      localStorage.setItem('ef_jeongsi_plan', JSON.stringify({ ...cur, student: { id: student.id, name: student.name, school: student.school || '' }, exam: x.exam || cur.exam, sc: x.scores ? { ...x.scores } : (cur.sc || {}), openTab: x.openTab || 'predict' }));
     } catch { /* 저장소 막힘 */ }
     setView('jeongsi');
   } : undefined;

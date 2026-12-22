@@ -4,6 +4,7 @@ import { brandHeader } from '../brand';
 import { analysisDataFromRecord, isRestorableRecord } from '../analysisRecord';
 import RoadmapView from './RoadmapView';
 import ExamScores from './ExamScores';
+import { StudentPicksSection } from './JeongsiPicks';
 import VerifyPanel from './VerifyPanel';
 import InterviewPracticeBoard from './InterviewPracticeBoard';
 import { useAssistantAgent } from '../assistant/useAssistantAgent';
@@ -661,6 +662,7 @@ function StudentDetail({ student, columns, onClose, onChanged, onError, onAnalyz
         </div>
 
         <ExamScores student={student} S={S} onOpenJeongsi={onOpenJeongsi ? (x) => onOpenJeongsi(student, x) : undefined} />
+        <StudentPicksSection student={student} S={S} onOpenJeongsi={onOpenJeongsi ? (x) => onOpenJeongsi(student, x) : undefined} />
 
         <div style={S.sectionTitle}>성적 추이 (내신 등급 — 낮을수록 향상)</div>
         <GradeGraph grades={student.grades || []} />

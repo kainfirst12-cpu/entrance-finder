@@ -144,6 +144,21 @@ export function firstChoice(xs) {
   return { main: reach[0] && safe.length ? reach[0] : safe[0] || reach[0] || rest[0] || null, backup: safe[0] || null };
 }
 
+// 정리 글 → Word·PDF 파일 내려받기(정시 가이드·학생 관리 보드 함께 씀)
+export async function exportReco({ markdown, format, studentName, exam }) {
+  const res = await fetch(`${API_BASE}/api/jeongsi-picks/export`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok()}` },
+    body: JSON.stringify({ markdown, format, studentName, exam }),
+  });
+  if (!res.ok) { let j = null; try { j = await res.json(); } catch { /* */ } throw new Error(j?.message || `파일 만들기 실패 (HTTP ${res.status})`); }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `${studentName} 정시 지원 추천${exam ? ` (${exam})` : ''}.${format === 'pdf' ? 'pdf' : 'docx'}`.replace(/[\\/:*?"<>|]/g, '_');
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 // 규칙으로 만드는 정리 초안 — 숫자·근거는 저장된 후보 그대로. AI 다듬기는 이 글만 보고 쓴다.
 // 조합 탭 진단과 같은 기준(유웨이 지원가능점수와의 차이)
 const ywVerdict = (d) => (d == null ? '' : d >= 0 ? '합격권(안정·적정)' : d >= -3 ? '추합 가능권(소신)' : '상향(불합격 위험)');
@@ -279,17 +294,7 @@ export function PicksPanel({ picks, sc, exam, plan }) {
     if (!reco.trim()) { setMsg('먼저 «초안 만들기»로 정리 글을 만드세요.'); return; }
     setDl(format);
     try {
-      const res = await fetch(`${API_BASE}/api/jeongsi-picks/export`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok()}` },
-        body: JSON.stringify({ markdown: reco, format, studentName: student.name, exam }),
-      });
-      if (!res.ok) { let j = null; try { j = await res.json(); } catch { /* */ } throw new Error(j?.message || `파일 만들기 실패 (HTTP ${res.status})`); }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = `${student.name} 정시 지원 추천${exam ? ` (${exam})` : ''}.${format === 'pdf' ? 'pdf' : 'docx'}`.replace(/[\\/:*?"<>|]/g, '_');
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await exportReco({ markdown: reco, format, studentName: student.name, exam });
       setMsg(`${format === 'pdf' ? 'PDF' : 'Word'} 파일을 내려받았습니다.`);
     } catch (e) { setMsg(e.message); } finally { setDl(''); }
   };
@@ -352,5 +357,72 @@ export function PicksPanel({ picks, sc, exam, plan }) {
         초안은 담은 학과의 판정·유불리 근거로만 만들고(규칙), «AI로 다듬기»는 설정의 AI 키로 그 초안을 상담용 글로 고칩니다 — 초안에 없는 숫자는 쓰지 않게 했지만 꼭 확인하세요. 후보와 정리 글은 이 학생에게 자동 저장되고, «학생 기록에 남기기»를 누르면 학생 관리 보드 기록에도 남습니다.
       </div>
     </details>
+  );
+}
+
+// ── 학생 관리 보드 학생 창: 저장된 지원 후보·추천 정리 보기(고치기는 정시 가이드에서) ──
+export function StudentPicksSection({ student, S, onOpenJeongsi }) {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState('');
+  const [showReco, setShowReco] = useState(false);
+  const [dl, setDl] = useState('');
+  const sid = student?.id;
+  useEffect(() => {
+    if (!sid) return;
+    let off = false;
+    setData(null); setErr('');
+    fetch(`${API_BASE}/api/board/students/${sid}/jeongsi-picks`, { headers: { Authorization: `Bearer ${tok()}` } })
+      .then((r) => r.json())
+      .then((j) => { if (!off) { if (j.success) setData(j.picks); else setErr(j.message || '불러오지 못했습니다'); } })
+      .catch((e) => !off && setErr(e.message));
+    return () => { off = true; };
+  }, [sid]);
+  const items = data?.items || [];
+  const reco = data?.reco || '';
+  const groups = [['가', '가군'], ['나', '나군'], ['다', '다군'], ['', '전문대']]
+    .map(([g, label]) => [label, items.filter((x) => (g ? x.kind !== 'college' && x.group === g : x.kind === 'college')).sort((a, b) => bandRank(a.band) - bandRank(b.band))])
+    .filter(([label, xs]) => xs.length || label !== '전문대');
+  const down = async (format) => {
+    setDl(format);
+    try { await exportReco({ markdown: reco, format, studentName: student.name, exam: data?.exam }); } catch (e) { setErr(e.message); } finally { setDl(''); }
+  };
+  const when = data?.updated_at ? new Date(data.updated_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  return (
+    <div>
+      <div style={S.sectionTitle}>📌 정시 지원 후보·추천 정리 <span style={{ fontSize: 12, fontWeight: 400, color: '#9db0bd' }}>— 정시 가이드에서 ☆로 담은 학과{when ? ` · 마지막 저장 ${when}` : ''}{data?.exam ? ` · ${data.exam}` : ''}</span></div>
+      {err && <div style={{ fontSize: 12.5, color: '#e05b7a' }}>{err}</div>}
+      {!data && !err && <div style={{ fontSize: 12.5, color: '#9db0bd' }}>불러오는 중…</div>}
+      {data && !items.length && !reco && <div style={{ fontSize: 12.5, color: '#9db0bd' }}>아직 담은 후보가 없습니다 — 정시 가이드 «4년제 합격 판정»·«전문대 찾기»에서 ☆로 담으면 여기 보입니다.</div>}
+      {items.length > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8, marginBottom: 8 }}>
+          {groups.map(([label, xs]) => (
+            <div key={label} style={{ border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, padding: 8 }}>
+              <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>{label} <span style={{ color: '#9db0bd', fontWeight: 400, fontSize: 12 }}>{xs.length}개</span></div>
+              {!xs.length && <div style={{ fontSize: 12, color: '#e0993f' }}>비어 있음</div>}
+              {xs.map((x) => (
+                <div key={x.key} style={{ fontSize: 12.5, padding: '3px 0', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+                  <b style={{ color: BAND_COLOR[x.band] || '#9db0bd' }}>{x.band || '-'}</b> {x.univ} <b>{x.dept}</b>
+                  {x.diff != null && <span style={{ color: '#9db0bd' }}> ({x.diff > 0 ? '+' : ''}{x.diff})</span>}
+                  {x.memo && <div style={{ color: '#9db0bd', fontSize: 11.5 }}>📝 {x.memo}</div>}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+      {(items.length > 0 || reco) && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          {reco && <button style={S.viewBtn} onClick={() => setShowReco((v) => !v)}>{showReco ? '추천 정리 접기' : '📄 추천 정리 보기'}</button>}
+          {reco && <button style={S.viewBtn} disabled={!!dl} onClick={() => down('docx')}>{dl === 'docx' ? '만드는 중…' : 'Word로 받기'}</button>}
+          {reco && <button style={S.viewBtn} disabled={!!dl} onClick={() => down('pdf')}>{dl === 'pdf' ? '만드는 중…' : 'PDF로 받기'}</button>}
+          {onOpenJeongsi && <button style={S.viewBtn} onClick={() => onOpenJeongsi({ exam: data?.exam, openTab: 'plan' })}>🎯 정시 가이드에서 고치기</button>}
+          {!reco && <span style={{ fontSize: 12, color: '#9db0bd' }}>추천 정리 글은 아직 없습니다 — 정시 가이드에서 «추천 정리 초안 만들기»를 누르세요.</span>}
+        </div>
+      )}
+      {showReco && reco && (
+        <div style={{ marginTop: 8, padding: 12, borderRadius: 10, border: '1px solid rgba(255,255,255,0.08)', fontSize: 13, lineHeight: 1.7, maxHeight: 520, overflow: 'auto' }}
+          dangerouslySetInnerHTML={{ __html: mdPreview(reco) }} />
+      )}
+    </div>
   );
 }
