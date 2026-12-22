@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { API_BASE } from '../apiBase';
 import StudentPicker from './StudentPicker';
-import { readScoreSheet } from './ExamScores';
+import { readScoreSheet, clipboardImages, useImagePaste, dropProps } from './ExamScores';
 
 // 👤 정시 가이드 학생 줄 — 학생을 고르면 그 학생이 저장해 둔 수능·모의고사 성적을 불러와
 // 성적 위치·대학별 반영·4년제 판정·전문대 탭 입력칸을 한꺼번에 채운다. 시험 이름별로 한 벌씩 저장(같은 이름이면 덮어씀).
@@ -23,6 +23,7 @@ export default function JeongsiStudentBar({ student, setStudent, exam, setExam, 
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const fileRef = useRef(null);
+  const [over, setOver] = useState(false);
   // 📷 성적표 사진 → 입력칸 채우기(저장은 «저장» 버튼으로 따로)
   const fromPhoto = async (files) => {
     if (!files?.length) return;
@@ -36,6 +37,10 @@ export default function JeongsiStudentBar({ student, setStudent, exam, setExam, 
     } catch (e) { setMsg(e.message); } finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
   };
   const loaded = exams.find((x) => x.exam === exam);
+
+  // 캡처 ⌘V·끌어다 놓기·버튼(클립보드) — 정시 가이드 화면이 열려 있는 동안
+  useImagePaste((files) => { if (!busy) fromPhoto(files); });
+  const fromClipboard = async () => { try { fromPhoto(await clipboardImages()); } catch (e) { setMsg(e.message); } };
 
   const load = async (s, wanted) => {
     if (!s) { setExams([]); return; }
@@ -108,11 +113,12 @@ export default function JeongsiStudentBar({ student, setStudent, exam, setExam, 
 
   const dirty = student && Object.keys(pick(sc)).length > 0 && !same(sc, loaded?.scores || {});
   return (
-    <div style={box}>
+    <div style={{ ...box, outline: over ? '2px dashed #5fa8e8' : 'none' }} {...dropProps((f) => !busy && fromPhoto(f), setOver)}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <b>👤 학생</b>
         <StudentPicker value={student} onChange={choose} style={inp} placeholder="학생 고르기 (안 고르면 임시 계산)" />
         <button className="btn" disabled={busy} onClick={() => fileRef.current?.click()} title="성적표·성적 화면 캡처(JPG·PNG·PDF) — 설정의 AI 키로 읽습니다">{busy ? '📷 읽는 중…' : '📷 성적표 사진으로 채우기'}</button>
+        <button className="btn" disabled={busy} onClick={fromClipboard} title="⌘⌃⇧4(윈도 Win+Shift+S)로 캡처한 뒤 누르거나, 그냥 ⌘V">📋 캡처 붙여넣기</button>
         <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple style={{ display: 'none' }} onChange={(e) => fromPhoto(e.target.files)} />
         {student && (
           <>

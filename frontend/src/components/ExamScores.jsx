@@ -58,6 +58,47 @@ export async function readScoreSheet(fileList, onStage) {
   return result;
 }
 
+// ── 캡처 붙여넣기 ──────────────────────────────
+// 화면 캡처(⌘⇧4·⌘⌃⇧4·윈도 Win+Shift+S)를 파일로 저장하지 않고 바로 넣는다: ⌘V/Ctrl+V, «📋 캡처 붙여넣기» 버튼, 끌어다 놓기.
+const imgFiles = (list) => Array.from(list || []).filter((f) => /^image\/|\/pdf$/.test(f.type));
+const named = (blob, i) => new File([blob], `캡처-${i + 1}.${(blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: blob.type });
+// 클립보드 이미지 읽기(버튼용) — 브라우저가 권한을 묻거나 막으면 ⌘V 안내
+export async function clipboardImages() {
+  if (!navigator.clipboard?.read) throw new Error('이 브라우저는 버튼으로 클립보드를 못 읽습니다 — 캡처 후 이 창에서 ⌘V(Ctrl+V)로 붙여넣어 주세요');
+  let items;
+  try { items = await navigator.clipboard.read(); }
+  catch { throw new Error('클립보드를 읽지 못했습니다(권한 거부) — 캡처 후 이 창에서 ⌘V(Ctrl+V)로 붙여넣어 주세요'); }
+  const out = [];
+  for (const it of items) {
+    const t = it.types.find((x) => x.startsWith('image/'));
+    if (t) out.push(named(await it.getType(t), out.length));
+  }
+  if (!out.length) throw new Error('클립보드에 캡처 이미지가 없습니다 — ⌘⌃⇧4(윈도 Win+Shift+S)로 «클립보드에 캡처»한 뒤 다시 눌러 주세요');
+  return out;
+}
+// 창이 열려 있는 동안 ⌘V 로 붙인 이미지를 받는다(글 상자에 글을 붙이는 건 건드리지 않음)
+export function useImagePaste(onFiles, active = true) {
+  const ref = useRef(onFiles);
+  ref.current = onFiles;
+  useEffect(() => {
+    if (!active) return undefined;
+    const h = (e) => {
+      const files = imgFiles(e.clipboardData?.files).map(named);
+      if (!files.length) return;
+      if (e.target?.tagName === 'TEXTAREA' || e.target?.isContentEditable) return; // 채팅창 등 다른 곳의 이미지 붙이기는 그대로
+      e.preventDefault();
+      ref.current(files);
+    };
+    window.addEventListener('paste', h);
+    return () => window.removeEventListener('paste', h);
+  }, [active]);
+}
+export const dropProps = (onFiles, setOver) => ({
+  onDragOver: (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); setOver?.(true); } },
+  onDragLeave: () => setOver?.(false),
+  onDrop: (e) => { const f = imgFiles(e.dataTransfer?.files); setOver?.(false); if (f.length) { e.preventDefault(); onFiles(f); } },
+});
+
 // 한 줄 요약: «국 131·96·1 | 수 128·90·2 | 영 2 | 한 3 | 생활과 윤리 65·95·1 …» (표준·백분위·등급)
 const t3 = (std, pct, gr) => [std, pct, gr && `${gr}등급`].filter(Boolean).join('·') || '-';
 export function scoreSummary(s = {}) {
@@ -85,6 +126,7 @@ export default function ExamScores({ student, S, onOpenJeongsi }) {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState('');
   const fileRef = useRef(null);
+  const [over, setOver] = useState(false);
 
   const load = async () => {
     try {
@@ -104,6 +146,11 @@ export default function ExamScores({ student, S, onOpenJeongsi }) {
       const who = r.studentName && r.studentName.replace(/\s/g, '') !== student.name.replace(/\s/g, '') ? ` ⚠ 성적표 이름이 «${r.studentName}»입니다 — 이 학생 성적표가 맞는지 확인하세요.` : '';
       setMsg(`사진에서 읽은 값을 채웠습니다. 성적표와 한 번 대조한 뒤 «저장»을 누르세요.${who}${r.notes?.length ? ` (${r.notes.join(' / ')})` : ''}`);
     } catch (e) { setMsg(e.message); } finally { setBusy(''); if (fileRef.current) fileRef.current.value = ''; }
+  };
+
+  useImagePaste((files) => { if (!busy) fromPhoto(files); });
+  const fromClipboard = async () => {
+    try { fromPhoto(await clipboardImages()); } catch (e) { setMsg(e.message); }
   };
 
   const save = async () => {
@@ -133,7 +180,8 @@ export default function ExamScores({ student, S, onOpenJeongsi }) {
   const small = { ...S.input, width: 'auto', padding: '6px 8px', fontSize: 13 };
 
   return (
-    <>
+    <div {...dropProps((f) => !busy && fromPhoto(f), setOver)}
+      style={{ borderRadius: 10, outline: over ? '2px dashed #2dd4bf' : 'none', outlineOffset: 4 }}>
       <div style={S.sectionTitle}>수능·모의고사 성적 <span style={{ fontSize: 12, fontWeight: 400, color: '#9db0bd' }}>— 정시 가이드 합격 판정이 이 값을 씁니다</span></div>
       {exams.length === 0 && !edit && <div style={{ fontSize: 12.5, color: '#9db0bd' }}>아직 넣은 성적이 없습니다.</div>}
       {exams.map((x) => (
@@ -153,6 +201,7 @@ export default function ExamScores({ student, S, onOpenJeongsi }) {
             <input list="ef-exam-presets-board" style={{ ...small, width: 160 }} value={edit.exam} onChange={(e) => setEdit({ ...edit, exam: e.target.value })} placeholder="예: 2026-09 모평" />
             <datalist id="ef-exam-presets-board">{PRESETS.map((p) => <option key={p} value={p} />)}</datalist>
             <button style={S.viewBtn} disabled={!!busy} onClick={() => fileRef.current?.click()}>{busy === 'ocr' ? '📷 읽는 중…' : '📷 성적표 사진으로 채우기'}</button>
+            <button style={S.viewBtn} disabled={!!busy} onClick={fromClipboard} title="⌘⌃⇧4(윈도 Win+Shift+S)로 캡처한 뒤 누르거나, 그냥 ⌘V">📋 캡처 붙여넣기</button>
           </div>
           {ROWS.map(([label, fields]) => (
             <div key={label} style={{ display: 'flex', gap: 6, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 6 }}>
@@ -176,11 +225,12 @@ export default function ExamScores({ student, S, onOpenJeongsi }) {
         <div style={S.addRow}>
           <button style={S.addSmall} onClick={() => { setEdit({ exam: PRESETS[0], scores: {} }); setMsg(''); }}>+ 성적 직접 넣기</button>
           <button style={S.addSmall} disabled={!!busy} onClick={() => { setEdit({ exam: PRESETS[0], scores: {} }); fileRef.current?.click(); }}>{busy === 'ocr' ? '📷 읽는 중…' : '📷 성적표 사진 올리기'}</button>
-          <span style={{ color: '#6b7d8a', fontSize: 12 }}>성적표·성적 화면 캡처(JPG·PNG·PDF, 여러 장 가능) — 설정의 AI 키로 읽습니다</span>
+          <button style={S.addSmall} disabled={!!busy} onClick={fromClipboard}>📋 캡처 붙여넣기</button>
+          <span style={{ color: '#6b7d8a', fontSize: 12 }}>캡처는 ⌘⌃⇧4(윈도 Win+Shift+S) 후 이 창에서 ⌘V 하거나 사진을 끌어다 놓아도 됩니다 — 설정의 AI 키로 읽습니다</span>
         </div>
       )}
       <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple style={{ display: 'none' }} onChange={(e) => fromPhoto(e.target.files)} />
-      {msg && <div style={{ fontSize: 12.5, color: /⚠|실패|없습니다|필요|오류/.test(msg) ? '#fbbf24' : '#2dd4bf', marginTop: 6, lineHeight: 1.6 }}>{msg}</div>}
-    </>
+      {msg && <div style={{ fontSize: 12.5, color: /⚠|실패|없습니다|필요|오류|못/.test(msg) ? '#fbbf24' : '#2dd4bf', marginTop: 6, lineHeight: 1.6 }}>{msg}</div>}
+    </div>
   );
 }
