@@ -247,9 +247,10 @@ function PlanTab({ g, plan, setPlan, student, setStudent }) {
 export default function JeongsiGuide({ onAuthError }) {
   const [g, setG] = useState(null);
   const [err, setErr] = useState('');
-  const [tab, setTab] = useState('strategy');
   const [q, setQ] = useState('');
   const [saved] = useState(() => { try { return JSON.parse(localStorage.getItem(PLAN_KEY)) || {}; } catch { return {}; } });
+  // 학생 보드 «🎯 합격 판정 보기»로 들어오면 그 탭부터(한 번만 — 아래 저장 때 openTab 은 빠진다)
+  const [tab, setTab] = useState(saved.openTab || 'strategy');
   const [sc, setSc] = useState(saved.sc || {});
   const [plan, setPlan] = useState(saved.plan || {});
   // 지금 보고 있는 학생·시험(학생 줄에서 고름) — 새로고침해도 이어서 본다

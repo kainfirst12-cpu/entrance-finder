@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { API_BASE } from '../apiBase';
 import StudentPicker from './StudentPicker';
+import { readScoreSheet } from './ExamScores';
 
 // 👤 정시 가이드 학생 줄 — 학생을 고르면 그 학생이 저장해 둔 수능·모의고사 성적을 불러와
 // 성적 위치·대학별 반영·4년제 판정·전문대 탭 입력칸을 한꺼번에 채운다. 시험 이름별로 한 벌씩 저장(같은 이름이면 덮어씀).
 // 서버: GET/PUT /api/board/students/:id/exam-scores, DELETE /api/board/exam-scores/:id (ef_exam_scores)
 
-export const SCORE_KEYS = ['kor', 'math', 'engRaw', 'hisRaw', 'inq1', 'inq1Score', 'inq2', 'inq2Score', 'kPct', 'mPct', 'tPct', 'eng', 'cgSn', 'cgHs'];
+export const SCORE_KEYS = ['kor', 'math', 'engRaw', 'hisRaw', 'inq1', 'inq1Score', 'inq2', 'inq2Score', 'kPct', 'mPct', 'tPct', 'eng', 'cgSn', 'cgHs',
+  'korSel', 'mathSel', 'korGrade', 'mathGrade', 'hisGrade', 'inq1Name', 'inq2Name', 'inq1Pct', 'inq2Pct', 'inq1Grade', 'inq2Grade', 'inq1Raw', 'inq2Raw', 'korRaw', 'mathRaw'];
 export const EXAM_PRESETS = ['2027 수능', '2026-11 수능 가채점', '2026-10 학평', '2026-09 모평', '2026-07 학평', '2026-06 모평', '2026-05 학평', '2026-03 학평'];
 export const isCsat = (exam) => /수능/.test(exam || '') && !/가채점/.test(exam || '');
 
@@ -20,6 +22,19 @@ export default function JeongsiStudentBar({ student, setStudent, exam, setExam, 
   const [exams, setExams] = useState([]);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const fileRef = useRef(null);
+  // 📷 성적표 사진 → 입력칸 채우기(저장은 «저장» 버튼으로 따로)
+  const fromPhoto = async (files) => {
+    if (!files?.length) return;
+    setBusy(true); setMsg('성적표를 올리는 중…');
+    try {
+      const r = await readScoreSheet(files, setMsg);
+      setSc((prev) => ({ openCut: prev.openCut, ...r.scores }));
+      if (r.exam) setExam(r.exam);
+      const who = student && r.studentName && r.studentName.replace(/\s/g, '') !== student.name.replace(/\s/g, '') ? ` ⚠ 성적표 이름이 «${r.studentName}»입니다.` : '';
+      setMsg(`사진에서 읽은 값을 채웠습니다 — 성적표와 대조한 뒤 ${student ? '«저장»을 누르세요' : '학생을 고르고 저장하세요'}.${who}${r.notes?.length ? ` (${r.notes.join(' / ')})` : ''}`);
+    } catch (e) { setMsg(e.message); } finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
+  };
   const loaded = exams.find((x) => x.exam === exam);
 
   const load = async (s, wanted) => {
@@ -97,6 +112,8 @@ export default function JeongsiStudentBar({ student, setStudent, exam, setExam, 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <b>👤 학생</b>
         <StudentPicker value={student} onChange={choose} style={inp} placeholder="학생 고르기 (안 고르면 임시 계산)" />
+        <button className="btn" disabled={busy} onClick={() => fileRef.current?.click()} title="성적표·성적 화면 캡처(JPG·PNG·PDF) — 설정의 AI 키로 읽습니다">{busy ? '📷 읽는 중…' : '📷 성적표 사진으로 채우기'}</button>
+        <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple style={{ display: 'none' }} onChange={(e) => fromPhoto(e.target.files)} />
         {student && (
           <>
             <b style={{ marginLeft: 6 }}>시험</b>

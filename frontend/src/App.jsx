@@ -388,6 +388,15 @@ export default function App() {
     modelConfig, role, menus, hasResult: !!analysisData,
   });
 
+  // 학생 보드 «🎯 합격 판정 보기» — 정시 가이드(관리자 전용)를 이 학생·시험으로 «4년제 합격 판정» 탭부터 연다
+  const openJeongsi = role === 'admin' ? (student, x) => {
+    try {
+      const cur = JSON.parse(localStorage.getItem('ef_jeongsi_plan') || '{}');
+      localStorage.setItem('ef_jeongsi_plan', JSON.stringify({ ...cur, student: { id: student.id, name: student.name, school: student.school || '' }, exam: x.exam, sc: { ...x.scores }, openTab: 'predict' }));
+    } catch { /* 저장소 막힘 */ }
+    setView('jeongsi');
+  } : undefined;
+
   if (!isLoggedIn) {
     return <Login onLogin={() => { setIsLoggedIn(true); setRole(localStorage.getItem('ef_role') || 'user'); setMenus(readMenus()); }} />;
   }
@@ -478,6 +487,7 @@ export default function App() {
             onAuthError={handleLogout}
             onOpenAnalysis={openSavedAnalysis}
             onAnalyzeFile={analyzeBoardFile}
+            onOpenJeongsi={openJeongsi}
           />
         )}
         {menuAllowed(menus, role, view) && view === 'form'      && (
@@ -522,6 +532,7 @@ export default function App() {
             onAuthError={handleLogout}
             onOpenAnalysis={openSavedAnalysis}
             onAnalyzeFile={analyzeBoardFile}
+            onOpenJeongsi={openJeongsi}
           />
         )}
         {menuAllowed(menus, role, view) && view === 'admissions' && (

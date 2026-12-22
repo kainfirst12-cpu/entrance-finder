@@ -3,6 +3,7 @@ import { API_BASE } from '../apiBase';
 import { brandHeader } from '../brand';
 import { analysisDataFromRecord, isRestorableRecord } from '../analysisRecord';
 import RoadmapView from './RoadmapView';
+import ExamScores from './ExamScores';
 import VerifyPanel from './VerifyPanel';
 import InterviewPracticeBoard from './InterviewPracticeBoard';
 import { useAssistantAgent } from '../assistant/useAssistantAgent';
@@ -185,7 +186,7 @@ function recordVerifyContext(student) {
   return L.join('\n');
 }
 
-export default function Board({ onAuthError, onAnalyzeFile, onOpenAnalysis }) {
+export default function Board({ onAuthError, onAnalyzeFile, onOpenAnalysis, onOpenJeongsi }) {
   const role = localStorage.getItem('ef_role') || 'user';
   const isAdmin = role === 'admin';
   const [columns, setColumns] = useState(['신규', '생기부 분석', '보완 중', '수행평가', '완료']);
@@ -440,6 +441,7 @@ export default function Board({ onAuthError, onAnalyzeFile, onOpenAnalysis }) {
 
       {detail && (
         <StudentDetail
+          onOpenJeongsi={onOpenJeongsi}
           student={students.find(s => s.id === detail.id) || detail}
           columns={columns}
           onClose={() => setDetail(null)}
@@ -453,7 +455,7 @@ export default function Board({ onAuthError, onAnalyzeFile, onOpenAnalysis }) {
   );
 }
 
-function StudentDetail({ student, columns, onClose, onChanged, onError, onAnalyzeFile, onOpenAnalysis }) {
+function StudentDetail({ student, columns, onClose, onChanged, onError, onAnalyzeFile, onOpenAnalysis, onOpenJeongsi }) {
   const [form, setForm] = useState({
     name: student.name || '', school: student.school || '', grade: student.grade || '',
     major: student.major || '', targetUniv: student.target_univ || '', status: student.status, notes: student.notes || '',
@@ -657,6 +659,8 @@ function StudentDetail({ student, columns, onClose, onChanged, onError, onAnalyz
           )}
           <span style={{ color: '#6b7d8a', fontSize: 12 }}>로그인 화면 '학생 코드로 내 기록 보기'에서 입력</span>
         </div>
+
+        <ExamScores student={student} S={S} onOpenJeongsi={onOpenJeongsi ? (x) => onOpenJeongsi(student, x) : undefined} />
 
         <div style={S.sectionTitle}>성적 추이 (내신 등급 — 낮을수록 향상)</div>
         <GradeGraph grades={student.grades || []} />

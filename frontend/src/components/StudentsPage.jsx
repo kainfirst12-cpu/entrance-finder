@@ -15,7 +15,7 @@ const TABS = [
   { key: 'board', icon: '📋', label: '관리 보드', desc: '진행 단계별 칸반' },
 ];
 
-export default function StudentsPage({ onNewAnalysis, onAuthError, onOpenAnalysis, onAnalyzeFile }) {
+export default function StudentsPage({ onNewAnalysis, onAuthError, onOpenAnalysis, onAnalyzeFile, onOpenJeongsi }) {
   const [tab, setTab] = useState('list');
 
   useEffect(() => {
@@ -53,7 +53,7 @@ export default function StudentsPage({ onNewAnalysis, onAuthError, onOpenAnalysi
         <StudentList onNewAnalysis={onNewAnalysis} onAuthError={onAuthError} onOpenAnalysis={onOpenAnalysis} />
       </div>
       <div style={tab === 'board' ? undefined : S.hidden}>
-        <Board onAuthError={onAuthError} onOpenAnalysis={onOpenAnalysis} onAnalyzeFile={onAnalyzeFile} />
+        <Board onAuthError={onAuthError} onOpenAnalysis={onOpenAnalysis} onAnalyzeFile={onAnalyzeFile} onOpenJeongsi={onOpenJeongsi} />
       </div>
     </div>
   );

@@ -2516,7 +2516,99 @@ app.delete('/api/board/records/:id', requireAuth, async (req, res) => {
 });
 
 // 정시 가이드 — 학생별 수능·모의고사 성적 조회 / 저장(시험 이름 같으면 덮어씀) / 삭제
-const EXAM_SCORE_KEYS = ['kor', 'math', 'engRaw', 'hisRaw', 'inq1', 'inq1Score', 'inq2', 'inq2Score', 'kPct', 'mPct', 'tPct', 'eng', 'cgSn', 'cgHs'];
+const EXAM_SCORE_KEYS = ['kor', 'math', 'engRaw', 'hisRaw', 'inq1', 'inq1Score', 'inq2', 'inq2Score', 'kPct', 'mPct', 'tPct', 'eng', 'cgSn', 'cgHs',
+  'korSel', 'mathSel', 'korGrade', 'mathGrade', 'hisGrade', 'inq1Name', 'inq2Name', 'inq1Pct', 'inq2Pct', 'inq1Grade', 'inq2Grade', 'inq1Raw', 'inq2Raw', 'korRaw', 'mathRaw'];
+
+// 📷 수능·모의고사 성적표 사진 → 정시 가이드 입력칸 값. 원장 AI 키(헤더)로 비전 판독, 서버 키는 쓰지 않는다.
+// 판독 값은 저장하지 않고 돌려주기만 한다 — 화면에서 원장이 확인한 뒤 «저장»을 눌러야 들어간다.
+const OCR_SUBJ_KEY = (x) => String(x || '').replace(/\s|·/g, '').replace(/Ⅱ|II$/g, '2').replace(/Ⅰ|I$/g, '1').replace(/[()（）]/g, '');
+async function inquiryIdByName() {
+  const g = await loadJeongsiGuide().catch(() => null);
+  const m = new Map();
+  for (const sec of g?.sections || []) {
+    if (!sec.id.startsWith('cut-') || ['cut-korean', 'cut-math', 'cut-english', 'cut-history'].includes(sec.id) || !sec.subject) continue;
+    m.set(OCR_SUBJ_KEY(sec.subject), sec.id);
+  }
+  return (name) => m.get(OCR_SUBJ_KEY(name)) || '';
+}
+function parseLooseJson(t) {
+  const s0 = String(t || '').replace(/```json|```/g, '');
+  const a = s0.indexOf('{'), b = s0.lastIndexOf('}');
+  if (a < 0 || b <= a) throw new Error('판독 결과를 읽지 못했습니다(JSON 아님): ' + s0.slice(0, 120));
+  return JSON.parse(s0.slice(a, b + 1));
+}
+app.post('/api/exam-scores/ocr', requireAuth, upload.array('images', 4), async (req, res) => {
+  const aiModel = req.headers['x-ai-model'] || 'claude';
+  const submodel = req.headers['x-ai-submodel'] || aiModel;
+  const apiKey = req.headers['x-api-key'] || '';
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('X-Accel-Buffering', 'no');
+  const keepAlive = setInterval(() => { try { res.write(': keepalive\n\n'); } catch {} }, 8000);
+  const send = (obj) => { try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch {} };
+  const done = (obj) => { send(obj); clearInterval(keepAlive); res.end(); };
+  try {
+    if (!apiKey) return done({ success: false, message: '성적표 판독에는 AI 키가 필요합니다 — 설정에서 지금 고른 AI의 키를 등록해 주세요' });
+    const files = req.files || [];
+    if (!files.length) return done({ success: false, message: '성적표 사진을 올려 주세요' });
+    const images = [];
+    for (const f of files) {
+      const name = fixFilename(f.originalname);
+      if (f.mimetype === 'application/pdf' || /\.pdf$/i.test(name)) {
+        for (const b64 of await convertPdfToImages(f.buffer, 2)) images.push({ mimeType: 'image/png', base64: b64 });
+      } else if (/^image\/(jpeg|png|webp|gif)$/.test(f.mimetype)) {
+        images.push({ mimeType: f.mimetype, base64: f.buffer.toString('base64') });
+      } else {
+        return done({ success: false, message: `${name}: 읽을 수 없는 형식입니다(${f.mimetype}). JPG·PNG 사진이나 PDF로 올려 주세요(아이폰 HEIC는 «가장 호환성 높은 형식»으로 바꾸거나 캡처본으로).` });
+      }
+    }
+    send({ message: `성적표 ${images.length}장을 AI가 읽는 중… (20~60초)` });
+    const systemPrompt = `너는 한국 대학수학능력시험·전국연합학력평가·모의평가 성적표(또는 성적 화면 캡처)를 그대로 옮겨 적는 판독기다.
+보이는 숫자만 옮긴다. 보이지 않거나 흐린 값은 null 로 둔다 — 추측·계산해서 채우지 않는다.
+반드시 아래 JSON 하나만 출력한다(설명 금지).
+{"studentName": 문자열|null, "examTitle": 성적표에 적힌 시험 이름 그대로|null, "academicYear": 성적표에 «2027학년도»처럼 적힌 학년도 숫자|null, "examYear": 시험을 본 연도 숫자|null, "examMonth": 시행 월 숫자|null, "isCsat": 대학수학능력시험이면 true,
+ "korean": {"elective": "화법과 작문" 같은 선택과목|null, "raw": 원점수|null, "std": 표준점수|null, "pct": 백분위|null, "grade": 등급|null},
+ "math":   {"elective": 선택과목|null, "raw": 원점수|null, "std": 표준점수|null, "pct": 백분위|null, "grade": 등급|null},
+ "english": {"raw": 원점수|null, "grade": 등급|null},
+ "history": {"raw": 원점수|null, "grade": 등급|null},
+ "inquiry": [{"subject": "생활과 윤리" 처럼 성적표에 적힌 과목명, "raw": 원점수|null, "std": 표준점수|null, "pct": 백분위|null, "grade": 등급|null}],
+ "secondLanguage": {"subject": 과목명|null, "grade": 등급|null},
+ "unreadable": [잘 안 보여서 비워 둔 칸 이름들]}
+탐구는 성적표 순서대로 최대 2과목. 수능 성적표에는 원점수가 없으니 raw 는 null.`;
+    const text = await callAIModel({ aiModel, submodel, apiKey, systemPrompt, userMsg: '이 성적표의 점수를 JSON으로 옮겨 적어 줘.', maxTokens: 3000, images });
+    const j = parseLooseJson(text);
+    const idOf = await inquiryIdByName();
+    const v = (x) => (x == null || x === '' || Number.isNaN(Number(x)) ? '' : String(Number(x)));
+    const k = j.korean || {}, mth = j.math || {}, e = j.english || {}, h = j.history || {};
+    const inq = (j.inquiry || []).filter((x) => x?.subject).slice(0, 2);
+    const scores = {
+      kor: v(k.std), kPct: v(k.pct), korGrade: v(k.grade), korSel: k.elective || '', korRaw: v(k.raw),
+      math: v(mth.std), mPct: v(mth.pct), mathGrade: v(mth.grade), mathSel: mth.elective || '', mathRaw: v(mth.raw),
+      engRaw: v(e.raw), eng: v(e.grade), hisRaw: v(h.raw), hisGrade: v(h.grade),
+    };
+    const notes = [];
+    inq.forEach((x, i) => {
+      const n = i + 1;
+      scores[`inq${n}Name`] = x.subject; scores[`inq${n}`] = idOf(x.subject);
+      scores[`inq${n}Score`] = v(x.std); scores[`inq${n}Pct`] = v(x.pct); scores[`inq${n}Grade`] = v(x.grade); scores[`inq${n}Raw`] = v(x.raw);
+      if (!scores[`inq${n}`]) notes.push(`탐구${n} «${x.subject}»는 등급컷 표 과목과 이름이 맞지 않아 과목을 직접 골라 주세요`);
+    });
+    const pcts = inq.map((x) => Number(x.pct)).filter((x) => Number.isFinite(x));
+    if (pcts.length) scores.tPct = String(Math.round((pcts.reduce((a, b) => a + b, 0) / pcts.length) * 100) / 100);
+    for (const key of Object.keys(scores)) if (scores[key] === '') delete scores[key];
+    if (!Object.keys(scores).length) return done({ success: false, message: '성적표에서 점수를 찾지 못했습니다 — 점수 표가 잘 보이게 다시 찍어 주세요' });
+    // 시험 이름 제안: 수능 = «2027 수능»(11월 시행 → 다음 해 학년도), 그 밖 = «YYYY-MM 모평/학평»
+    let exam = '';
+    if (j.isCsat) exam = `${Number(j.academicYear) || (Number(j.examYear) || new Date().getFullYear()) + 1} 수능`;
+    else if (j.examYear && j.examMonth) exam = `${j.examYear}-${String(j.examMonth).padStart(2, '0')} ${[6, 9].includes(Number(j.examMonth)) ? '모평' : '학평'}`;
+    if (j.isCsat && !scores.engRaw && scores.eng) notes.push('수능 성적표에는 영어·한국사 원점수가 없어 등급만 넣었습니다(«성적 위치» 영어 칸은 비어 있음)');
+    if (j.unreadable?.length) notes.push(`잘 안 보여 비운 칸: ${j.unreadable.join(', ')}`);
+    done({ success: true, scores, exam, examTitle: j.examTitle || '', studentName: j.studentName || '', notes });
+  } catch (err) {
+    console.error('[exam-scores/ocr] 오류:', err.message);
+    done({ success: false, message: err.message });
+  }
+});
 app.get('/api/board/students/:id/exam-scores', requireAuth, async (req, res) => {
   if (!dbEnabled()) return res.status(400).json({ success: false, message: 'DB 비활성 상태입니다' });
   try {
@@ -2534,6 +2626,11 @@ app.put('/api/board/students/:id/exam-scores', requireAuth, async (req, res) => 
     const scores = {};
     for (const k of EXAM_SCORE_KEYS) if (src[k] != null && String(src[k]).trim() !== '') scores[k] = String(src[k]).trim().slice(0, 40);
     if (!Object.keys(scores).length) return res.status(400).json({ success: false, message: '저장할 점수가 없습니다' });
+    // 학생 창에서는 탐구 과목을 이름으로 넣는다 → 정시 가이드 등급컷 표 id 로 이어 주고, 탐구 백분위 평균도 채운다
+    const idOf = await inquiryIdByName();
+    for (const n of [1, 2]) if (scores[`inq${n}Name`] && !scores[`inq${n}`]) { const id = idOf(scores[`inq${n}Name`]); if (id) scores[`inq${n}`] = id; }
+    const tp = [scores.inq1Pct, scores.inq2Pct].map(Number).filter((x) => Number.isFinite(x) && x > 0);
+    if (!scores.tPct && tp.length) scores.tPct = String(Math.round((tp.reduce((x, y) => x + y, 0) / tp.length) * 100) / 100);
     res.json({ success: true, exam: await saveExamScores(Number(req.params.id), exam, scores) });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });
