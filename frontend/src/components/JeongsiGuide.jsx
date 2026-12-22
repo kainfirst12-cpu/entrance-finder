@@ -3,7 +3,7 @@ import { API_BASE } from '../apiBase';
 import { mdPreview } from '../mdPreview';
 import { useJeongsiPicks, PicksPanel, firstChoice, bandRank, BAND_COLOR } from './JeongsiPicks';
 import StudentPicker from './StudentPicker';
-import { ScoreTab } from './JeongsiScore';
+import { ScoreTab, engHisGrades } from './JeongsiScore';
 import { UnivPredictTab, CollegeTab } from './JeongsiPredict';
 import JeongsiStudentBar from './JeongsiStudentBar';
 
@@ -69,6 +69,16 @@ function englishPoints(sections, univ, unit) {
   const rows = sec.rows.filter((r) => univKey(r[0]) === univKey(univ));
   return rows.find((r) => unit && r[1] && (r[1].includes(unit) || unit.includes(r[1]))) || rows[0] || null;
 }
+// 한국사: 유웨이 «한국사 등급별 만점 구간» 표 — [구분(«1~4등급»), 인문 대학들, 자연 대학들]
+function historyFull(sections, univ) {
+  const sec = sections.find((s) => s.id === 'history-grade');
+  if (!sec) return null;
+  const has = (cell) => String(cell || '').split(',').some((u) => univKey(u.trim()) === univKey(univ));
+  const top = (r) => num(String(r[0]).split('~').pop());
+  const hum = sec.rows.find((r) => has(r[1])), nat = sec.rows.find((r) => has(r[2]));
+  if (!hum && !nat) return null;
+  return { hum: hum ? top(hum) : null, nat: nat ? top(nat) : null };
+}
 // 반영비율 칸 읽기 — 자료집 표기: «사과(2) 25»(괄호 = 과목 수), «30(미기)/25(확통)», «우수한 영역 순, 35% 25%»,
 // «(40)»(국/수 중 택1), «감산»·«가산»(비율 아님 → 빼고 계산). 영어 % 는 그 대학 영어 등급 점수 ÷ 1등급 점수 × 100 을 백분위처럼 넣는다.
 export function reflectWeights(r, ci, p) {
@@ -100,11 +110,12 @@ function ReflectTab({ g, sc, setSc }) {
   const ci = { u: col('대학'), unit: col('모집단위'), k: col('국어'), m: col('수학'), e: col('영어'), t: col('탐구'), h: col('한국사'), idx: col('활용지표'), note: col('비고') };
   const p = { k: num(sc.kPct), m: num(sc.mPct), t: num(sc.tPct) };
   const ready = p.k != null && p.m != null && p.t != null;
+  const { eng: myE, his: myH } = engHisGrades(sc, g.sections);
   const rows = sec.rows.filter((r) => !q || r.join(' ').includes(q)).map((r) => {
     const eRow = englishPoints(g.sections, r[ci.u], r[ci.unit]);
     const eRatio = eRow && /비율/.test(eRow[2]);
     const eTop = eRow ? num(eRow[3]) : null;
-    const eMine = eRow && sc.eng ? num(eRow[2 + Number(sc.eng)]) : null;
+    const eMine = eRow && myE ? num(eRow[2 + myE]) : null;
     const pe = eRatio && eTop && eMine != null ? (eMine / eTop) * 100 : null;
     const w = reflectWeights(r, ci, { ...p, e: pe });
     let score = null;
@@ -114,7 +125,12 @@ function ReflectTab({ g, sc, setSc }) {
       if (pe != null && w.e != null) { sum += pe * w.e; wsum += w.e; }
       score = wsum ? sum / wsum : null;
     }
-    return { r, score, eMine, eTop };
+    const eTxt = eMine == null ? '-' : eRatio ? `${eMine}${eTop != null ? ` (1등급 ${eTop}${eTop - eMine > 0 ? `, −${Math.round((eTop - eMine) * 100) / 100}` : ''})` : ''}`
+      : /감산|감점/.test(eRow[2]) ? (eMine < 0 ? `${eMine}점 감산` : '감산 없음') : `${eMine}점 (${eRow[2]})`;
+    const hf = myH ? historyFull(g.sections, r[ci.u]) : null;
+    const hOne = (full) => (full == null ? null : myH <= full ? `만점 (1~${full}등급)` : `감점 (1~${full}등급까지 만점)`);
+    const hTxt = !myH ? '' : !hf ? `자료 없음 (${r[ci.h] || '-'})` : hf.hum === hf.nat || hf.nat == null || hf.hum == null ? hOne(hf.hum ?? hf.nat) : `인문 ${hOne(hf.hum)} · 자연 ${hOne(hf.nat)}`;
+    return { r, score, eTxt, hTxt, hBad: !!hTxt && hTxt.includes('감점') };
   });
   if (ready) rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
   return (
@@ -125,15 +141,17 @@ function ReflectTab({ g, sc, setSc }) {
           {[['kPct', '국어 백분위'], ['mPct', '수학 백분위'], ['tPct', '탐구 백분위(평균)']].map(([k, l]) => (
             <label key={k} style={{ fontSize: 12 }}>{l}<br /><input style={{ ...inp, width: 110 }} value={sc[k] || ''} onChange={(e) => setSc({ ...sc, [k]: e.target.value })} /></label>
           ))}
-          <label style={{ fontSize: 12 }}>영어 등급<br />
-            <select style={inp} value={sc.eng || ''} onChange={(e) => setSc({ ...sc, eng: e.target.value })}>
-              <option value="">-</option>{[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option key={n} value={n}>{n}등급</option>)}
-            </select>
-          </label>
+          {[['eng', '영어 등급'], ['hisGrade', '한국사 등급']].map(([k, l]) => (
+            <label key={k} style={{ fontSize: 12 }}>{l}<br />
+              <select style={inp} value={sc[k] || ''} onChange={(e) => setSc({ ...sc, [k]: e.target.value })}>
+                <option value="">{(k === 'eng' ? myE : myH) && !sc[k] ? `원점수로 ${(k === 'eng' ? myE : myH)}등급` : '-'}</option>{[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option key={n} value={n}>{n}등급</option>)}
+              </select>
+            </label>
+          ))}
           <label style={{ fontSize: 12 }}>대학·모집단위 찾기<br /><input style={{ ...inp, width: 180 }} placeholder="예: 성균관대, 인문" value={q} onChange={(e) => setQ(e.target.value)} /></label>
         </div>
         <div style={{ fontSize: 11.5, color: '#8b95a5', marginTop: 8, lineHeight: 1.6 }}>
-          «유리도»는 백분위를 그 대학 국·수·탐(·영어 비율) 반영비율로 가중평균한 <b>간이 지표</b>입니다. 같은 학생 안에서 «어느 대학 반영 방법이 더 유리한가»를 비교하는 용도이며,
+          «유리도»는 백분위를 그 대학 국·수·탐(·영어 비율) 반영비율로 가중평균한 <b>간이 지표</b>입니다. 영어가 «감산»인 대학의 감산 점수와 한국사 감점은 유리도에 넣지 않고 오른쪽 칸에 따로 보여 줍니다(유웨이 영어 등급 점수표·한국사 만점 구간표). 같은 학생 안에서 «어느 대학 반영 방법이 더 유리한가»를 비교하는 용도이며,
           실제 환산점수(표준점수·변환표준점수·가산점·한국사)와 합격선은 대학 환산식과 유웨이 지원가능점수로 확인하세요. 표준점수를 쓰는 대학은 표준점수 고득점자에게 백분위 지표보다 유리할 수 있습니다.
         </div>
       </div>
@@ -143,13 +161,15 @@ function ReflectTab({ g, sc, setSc }) {
             <thead><tr>
               {ready && <th style={th}>유리도</th>}
               {sec.columns.map((c, i) => <th key={i} style={th}>{c}</th>)}
-              {sc.eng && <th style={th}>영어 {sc.eng}등급 점수</th>}
+              {myE && <th style={th}>영어 {myE}등급 점수</th>}
+              {myH && <th style={th}>한국사 {myH}등급</th>}
             </tr></thead>
-            <tbody>{rows.map(({ r, score, eMine, eTop }, i) => (
+            <tbody>{rows.map(({ r, score, eTxt, hTxt, hBad }, i) => (
               <tr key={i}>
                 {ready && <td style={{ ...td, fontWeight: 700, color: '#d4a640' }}>{score != null ? score.toFixed(1) : '-'}</td>}
                 {sec.columns.map((_, j) => <td key={j} style={td}>{r[j]}</td>)}
-                {sc.eng && <td style={td}>{eMine != null ? `${eMine}${eTop != null ? ` (1등급 ${eTop})` : ''}` : '-'}</td>}
+                {myE && <td style={{ ...td, color: /감산$|−/.test(eTxt) ? '#e08a4b' : undefined }}>{eTxt}</td>}
+                {myH && <td style={{ ...td, color: hBad ? '#e08a4b' : undefined }}>{hTxt}</td>}
               </tr>
             ))}</tbody>
           </table>

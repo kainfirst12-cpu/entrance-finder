@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { API_BASE } from '../apiBase';
 import { buildChangeIndex } from './jeongsi2027Changes';
 import { reflectWeights } from './JeongsiGuide';
-import { locate } from './JeongsiScore';
+import { locate, engHisGrades } from './JeongsiScore';
 import { FIELDS, inField, matchQ, UnivChips, pickKey } from './JeongsiPicks';
 import { estType, isBranch, isEdu, REGION_GROUPS, inRegionGroup, buildUwayLookup, analyzeRow, analyzeCollegeRow } from './jeongsiAnalysis';
 
@@ -208,9 +208,7 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
   const p = { k: num(sc.kPct), m: num(sc.mPct), t: num(sc.tPct) };
   // 영어·한국사: 성적표 등급이 우선, 원점수만 넣었으면(모의고사) 2027 등급컷으로 등급을 구해 «왜?» 분석에 쓴다
   const scE = useMemo(() => {
-    const g = (id, raw) => { const sec = sections?.find((s) => s.id === id); const v = num(raw); return sec && v != null ? locate(sec, v)?.grade : null; };
-    const eng = sc.eng || g('cut-english', sc.engRaw);
-    const hisGrade = sc.hisGrade || g('cut-history', sc.hisRaw);
+    const { eng, his: hisGrade } = engHisGrades(sc, sections);
     return { ...sc, ...(eng ? { eng: String(eng) } : {}), ...(hisGrade ? { hisGrade: String(hisGrade) } : {}) };
   }, [sc, sections]);
   const ready = p.k != null && p.m != null && p.t != null;

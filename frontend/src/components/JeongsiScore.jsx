@@ -44,6 +44,12 @@ export function locateGrade(sec, grade) {
   return { grade: gnum, cumTop: null, raw: true, byGrade: true };
 }
 
+// 영어·한국사 등급 — 성적표 등급이 우선, 원점수만 있으면(모의고사) 2027 등급컷으로 구한다
+export function engHisGrades(sc, sections) {
+  const g = (id, raw) => { const sec = sections?.find((s) => s.id === id); const v = num(raw); return sec && v != null ? locate(sec, v)?.grade ?? null : null; };
+  return { eng: num(sc.eng) ?? g('cut-english', sc.engRaw), his: num(sc.hisGrade) ?? g('cut-history', sc.hisRaw) };
+}
+
 const SUBJ = [
   { k: 'kor', id: 'cut-korean', label: '국어 표준점수' },
   { k: 'math', id: 'cut-math', label: '수학 표준점수' },
