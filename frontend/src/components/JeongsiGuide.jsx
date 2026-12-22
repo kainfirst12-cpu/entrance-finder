@@ -67,7 +67,12 @@ function englishPoints(sections, univ, unit) {
   const sec = sections.find((s) => s.id === 'english-grade');
   if (!sec) return null;
   const rows = sec.rows.filter((r) => univKey(r[0]) === univKey(univ));
-  return rows.find((r) => unit && r[1] && (r[1].includes(unit) || unit.includes(r[1]))) || rows[0] || null;
+  // 모집단위 칸 «의예, 약학, 간호»·«전 모집단위(아래 제외)» → 낱말로 나눠 학과 이름(«간호학과»)과 맞춘다
+  const u = String(unit || '').replace(/\s/g, '');
+  const toks = (c) => String(c || '').split(/[,·/]/).map((t) => t.replace(/\(.*?\)|\s/g, '')).filter((t) => t.length >= 2 && !/전모집단위/.test(t));
+  return rows.find((r) => u && r[1] && (r[1].includes(unit) || unit.includes(r[1]))) // 표 칸 그대로(반영 비교 표)
+    || rows.find((r) => u && toks(r[1]).some((t) => u.includes(t) || t.includes(u)))
+    || rows.find((r) => /전 ?모집단위/.test(r[1])) || rows[0] || null;
 }
 // 한국사: 유웨이 «한국사 등급별 만점 구간» 표 — [구분(«1~4등급»), 인문 대학들, 자연 대학들]
 function historyFull(sections, univ) {
@@ -78,6 +83,20 @@ function historyFull(sections, univ) {
   const hum = sec.rows.find((r) => has(r[1])), nat = sec.rows.find((r) => has(r[2]));
   if (!hum && !nat) return null;
   return { hum: hum ? top(hum) : null, nat: nat ? top(nat) : null };
+}
+// 한 대학(·모집단위)에서 학생 영어·한국사 등급이 어떻게 계산되는지 — 반영 비교 표·가나다군 조합 카드가 같이 쓴다
+export function engHisAt(sections, univ, unit, myE, myH) {
+  const eRow = myE ? englishPoints(sections, univ, unit) : null;
+  const eRatio = eRow && /비율/.test(eRow[2]);
+  const eTop = eRow ? num(eRow[3]) : null;
+  const eMine = eRow ? num(eRow[2 + myE]) : null;
+  const eTxt = eMine == null ? '' : eRatio ? `${eMine}${eTop != null ? ` (1등급 ${eTop}${eTop - eMine > 0 ? `, −${Math.round((eTop - eMine) * 100) / 100}` : ''})` : ''}`
+    : /감산|감점/.test(eRow[2]) ? (eMine < 0 ? `${eMine}점 감산` : '감산 없음') : `${eMine}점 (${eRow[2]})`;
+  const eBad = eMine != null && (eRatio ? eTop != null && eTop - eMine > 0 : eMine < 0);
+  const hf = myH ? historyFull(sections, univ) : null;
+  const hOne = (full) => (full == null ? null : myH <= full ? `만점 (1~${full}등급)` : `감점 (1~${full}등급까지 만점)`);
+  const hTxt = !myH || !hf ? '' : hf.hum === hf.nat || hf.nat == null || hf.hum == null ? hOne(hf.hum ?? hf.nat) : `인문 ${hOne(hf.hum)} · 자연 ${hOne(hf.nat)}`;
+  return { eRow, eRatio, eMine, eTop, eTxt, eBad, hf, hTxt, hBad: hTxt.includes('감점') };
 }
 // 반영비율 칸 읽기 — 자료집 표기: «사과(2) 25»(괄호 = 과목 수), «30(미기)/25(확통)», «우수한 영역 순, 35% 25%»,
 // «(40)»(국/수 중 택1), «감산»·«가산»(비율 아님 → 빼고 계산). 영어 % 는 그 대학 영어 등급 점수 ÷ 1등급 점수 × 100 을 백분위처럼 넣는다.
@@ -112,10 +131,8 @@ function ReflectTab({ g, sc, setSc }) {
   const ready = p.k != null && p.m != null && p.t != null;
   const { eng: myE, his: myH } = engHisGrades(sc, g.sections);
   const rows = sec.rows.filter((r) => !q || r.join(' ').includes(q)).map((r) => {
-    const eRow = englishPoints(g.sections, r[ci.u], r[ci.unit]);
-    const eRatio = eRow && /비율/.test(eRow[2]);
-    const eTop = eRow ? num(eRow[3]) : null;
-    const eMine = eRow && myE ? num(eRow[2 + myE]) : null;
+    const at = engHisAt(g.sections, r[ci.u], r[ci.unit], myE, myH);
+    const { eRatio, eTop, eMine } = at;
     const pe = eRatio && eTop && eMine != null ? (eMine / eTop) * 100 : null;
     const w = reflectWeights(r, ci, { ...p, e: pe });
     let score = null;
@@ -125,12 +142,9 @@ function ReflectTab({ g, sc, setSc }) {
       if (pe != null && w.e != null) { sum += pe * w.e; wsum += w.e; }
       score = wsum ? sum / wsum : null;
     }
-    const eTxt = eMine == null ? '-' : eRatio ? `${eMine}${eTop != null ? ` (1등급 ${eTop}${eTop - eMine > 0 ? `, −${Math.round((eTop - eMine) * 100) / 100}` : ''})` : ''}`
-      : /감산|감점/.test(eRow[2]) ? (eMine < 0 ? `${eMine}점 감산` : '감산 없음') : `${eMine}점 (${eRow[2]})`;
-    const hf = myH ? historyFull(g.sections, r[ci.u]) : null;
-    const hOne = (full) => (full == null ? null : myH <= full ? `만점 (1~${full}등급)` : `감점 (1~${full}등급까지 만점)`);
-    const hTxt = !myH ? '' : !hf ? `자료 없음 (${r[ci.h] || '-'})` : hf.hum === hf.nat || hf.nat == null || hf.hum == null ? hOne(hf.hum ?? hf.nat) : `인문 ${hOne(hf.hum)} · 자연 ${hOne(hf.nat)}`;
-    return { r, score, eTxt, hTxt, hBad: !!hTxt && hTxt.includes('감점') };
+    const eTxt = at.eTxt || '-';
+    const hTxt = !myH ? '' : at.hf ? at.hTxt : `자료 없음 (${r[ci.h] || '-'})`;
+    return { r, score, eTxt, hTxt, hBad: at.hBad };
   });
   if (ready) rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
   return (
@@ -202,7 +216,10 @@ function warningsFor(g, univ, unit) {
   }
   return out.slice(0, 8);
 }
-function PlanTab({ g, plan, setPlan, student, setStudent, picks }) {
+function PlanTab({ g, plan, setPlan, student, setStudent, picks, sc = {} }) {
+  const { eng: myE, his: myH } = engHisGrades(sc, g.sections);
+  // 분교(괄호 안이 서울이 아닌 캠퍼스)는 유웨이 표의 본교 줄과 섞일 수 있어 영어·한국사 줄을 보이지 않는다
+  const ehFor = (x) => (!x?.univ || /\((?!서울)/.test(x.univ) ? null : engHisAt(g.sections, x.univ, x.unit, myE, myH));
   const [msg, setMsg] = useState('');
   const upd = (gr, k, v) => setPlan({ ...plan, [gr]: { ...(plan[gr] || {}), [k]: v } });
   // 📌 판정 탭에서 담은 4년제 후보(군별) — 고르면 대학·모집단위·메모를 채운다. 유웨이 점수 두 칸은 환산 기준이 달라 비워 둔다.
@@ -251,6 +268,11 @@ function PlanTab({ g, plan, setPlan, student, setStudent, picks }) {
       ...lines.map(({ gr, x, diff, v, pick }) => `| ${gr}군 | ${x.univ || ''} | ${x.unit || ''} | ${x.cut || ''} | ${x.mine || ''} | ${diff ?? ''} | ${v?.t || ''} | ${pick ? `${pick.band}${pick.diff != null ? ` (${pick.diff > 0 ? '+' : ''}${pick.diff})` : ''}` : ''} | ${(x.memo || '').replace(/\|/g, '/')} |`),
       ...(collegeLines.length ? ['', '## 전문대 (군 제한 없음)', '| 대학 | 학과 | 전형 | 판정 | 작년 합격자 등급과 비교 | 메모 |', '|---|---|---|---|---|---|',
         ...collegeLines.map(({ c, pick }) => `| ${c.univ} | ${c.dept} | ${c.type || ''} | ${pick?.band || ''} | ${cg(pick)} | ${(c.memo || '').replace(/\|/g, '/')} |`)] : []),
+      ...(() => {
+        const eh = lines.map(({ gr, x }) => ({ gr, x, e: ehFor(x) })).filter(({ e }) => e && (e.eTxt || e.hTxt));
+        return eh.length ? ['', `## 영어·한국사 (영어 ${myE ?? '-'}등급 · 한국사 ${myH ?? '-'}등급, 유웨이 환산점수에 이미 포함)`,
+          ...eh.map(({ gr, x, e }) => `- ${gr}군 ${x.univ}: ${[e.eTxt && `영어 ${e.eTxt}`, e.hTxt && `한국사 ${e.hTxt}`].filter(Boolean).join(' · ')}`)] : [];
+      })(),
       '', '## 확인할 변경 사항', ...lines.flatMap(({ gr, warns }) => warns.map((w) => `- ${gr}군 · ${w.title}: ${w.text}`)),
       ...collegeLines.filter(({ pick }) => pick?.chg).map(({ c, pick }) => `- 전문대 · ${c.univ} ${c.dept}: ${pick.chg}`),
       '', '※ 진단 구간은 유웨이 지원가능점수와의 차이로 단순 구분(차이 0 이상 / −3 이내 / 그 아래). 원서 마감까지 지원가능점수가 바뀌므로 다시 확인.',
@@ -292,6 +314,17 @@ function PlanTab({ g, plan, setPlan, student, setStudent, picks }) {
                 {pick.type && <div style={{ color: '#8b95a5' }}>전형: {pick.type}</div>}
               </div>
             )}
+            {(() => {
+              const eh = ehFor(x);
+              if (!eh || (!eh.eTxt && !eh.hTxt)) return null;
+              return (
+                <div style={{ fontSize: 11.5, background: 'rgba(212,166,64,0.10)', borderRadius: 6, padding: 8, marginBottom: 8, lineHeight: 1.6 }}>
+                  {eh.eTxt && <div>영어 {myE}등급 → <b style={{ color: eh.eBad ? '#e08a4b' : '#3fb27f' }}>{eh.eTxt}</b></div>}
+                  {eh.hTxt && <div>한국사 {myH}등급 → <b style={{ color: eh.hBad ? '#e08a4b' : '#3fb27f' }}>{eh.hTxt}</b></div>}
+                  <div style={{ color: '#8b95a5' }}>유웨이 «내 환산점수»에는 이미 들어 있는 값 — 점수 차이가 어디서 나는지 보는 참고용</div>
+                </div>
+              );
+            })()}
             {[['univ', '대학'], ['unit', '모집단위'], ['cut', '유웨이 지원가능점수'], ['mine', '내 환산점수']].map(([k, l]) => (
               <label key={k} style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>{l}<br />
                 <input style={{ ...inp, width: '100%' }} value={x[k] || ''} onChange={(e) => upd(gr, k, e.target.value)} />
@@ -411,7 +444,7 @@ export default function JeongsiGuide({ onAuthError }) {
       {tab === 'reflect' && <ReflectTab g={g} sc={sc} setSc={setSc} />}
       {tab === 'predict' && <UnivPredictTab sc={sc} setSc={setSc} onAuthError={onAuthError} sections={g?.sections} student={student} exam={exam} picks={picks} />}
       {tab === 'college' && <CollegeTab sc={sc} setSc={setSc} onAuthError={onAuthError} picks={picks} sections={g?.sections} />}
-      {tab === 'plan' && <PlanTab g={g} plan={plan} setPlan={setPlan} student={student} setStudent={setStudent} picks={picks} />}
+      {tab === 'plan' && <PlanTab g={g} plan={plan} setPlan={setPlan} student={student} setStudent={setStudent} picks={picks} sc={sc} />}
 
       {['changes', 'special', 'all'].includes(tab) && (
         <div style={{ ...box, display: 'flex', gap: 8, alignItems: 'center' }}>
