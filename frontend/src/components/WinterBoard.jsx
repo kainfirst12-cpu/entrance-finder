@@ -88,7 +88,7 @@ export default function WinterBoard({ onAuthError }) {
   return (
     <div style={S.page}>
       <h2 style={{ margin: '0 0 4px', fontSize: 21 }}>겨울방학 주차판</h2>
-      <p style={S.dim}>월요일에 할 일 하나, 목요일까지 올리기, 일요일까지 두 줄 답. 칸을 누르면 할 일을 고치고 답할 수 있습니다.</p>
+      <p style={S.dim}>월요일에 카톡으로 하나 보내고, 목요일까지 받고, 일요일까지 두 줄로 답합니다. 카톡으로 답한 뒤 같은 답을 칸에 저장하면 «답함»으로 바뀝니다.</p>
       <div style={S.card}>
         <div style={S.row}>
           {sel('region', '지역', uniq(items.map((s) => s.region)))}
@@ -172,9 +172,9 @@ export default function WinterBoard({ onAuthError }) {
             </div>
           </div>
           {plan && cur.planned && <details style={{ marginTop: 14 }}>
-            <summary style={{ cursor: 'pointer', fontSize: 14 }}>학생 정보와 선생님 메모 {cur.topic && `— 탐구: ${cur.topic}`}</summary>
+            <summary style={{ cursor: 'pointer', fontSize: 14 }}>학생 정보와 선생님 메모 {cur.topic && `— 대표 활동: ${cur.topic}`}</summary>
             <div style={{ ...S.row, marginTop: 10 }}>
-              {[['region', '지역'], ['field', '계열'], ['topic', '방학 탐구']].map(([k, l]) => <label key={k} style={{ ...S.lab, flex: k === 'topic' ? '3 1 260px' : '1 1 110px' }}>{l}<input value={plan[k]} onChange={(e) => setPlan({ ...plan, [k]: e.target.value })} style={S.in} /></label>)}
+              {[['region', '지역'], ['field', '계열'], ['topic', '대표 활동']].map(([k, l]) => <label key={k} style={{ ...S.lab, flex: k === 'topic' ? '3 1 260px' : '1 1 110px' }}>{l}<input value={plan[k]} onChange={(e) => setPlan({ ...plan, [k]: e.target.value })} style={S.in} /></label>)}
             </div>
             <label style={S.lab}>메모 (학생에게 보이지 않습니다)<textarea rows={4} value={plan.memo} onChange={(e) => setPlan({ ...plan, memo: e.target.value })} style={S.in} /></label>
             <button type="button" disabled={busy} onClick={savePlan} style={S.btn}>학생 정보 저장</button>
