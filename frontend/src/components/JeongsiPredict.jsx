@@ -717,8 +717,8 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
                     <td style={td}><WhyButton an={r.an} open={why} onClick={toggleWhy} /></td>
                     <td style={td}><ChangeBadge ch={r.ch} open={open} onClick={toggle} /></td>
                     <td style={td}>{r.est}</td>
-                    <td style={td}>{r.univ}</td><td style={td}>{r.region}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.dept}</td><td style={td}>{r.dayNight}</td>
-                    <td style={{ ...td, whiteSpace: 'normal' }}>{r.type}</td><td style={td}>{r.basis}</td><td style={td} title={`2027 대학별 전형방법에 적힌 이 학과·전형 정시 인원(${r.dayNight || '주간'}). 실제 정시 인원은 수시 미충원 이월만큼 늘어납니다.${r.quota != null ? ` 학과 입학정원 ${r.quota}명.` : ''}`}>{r.quota27 != null ? (r.quota27 ? `${r.quota27}명` : <span style={{ color: '#e08a4b' }}>0명(이월만)</span>) : <span style={{ color: '#8b95a5' }}>자료 없음</span>}{r.quota != null && <span style={{ color: '#8b95a5', fontSize: 11 }}> / 정원 {r.quota}</span>}</td><td style={td}>{fmt(r.rate, 2)}</td>
+                    <td style={td}>{r.univ}</td><td style={td}>{r.region}</td><td style={{ ...td, whiteSpace: 'normal', minWidth: 150, wordBreak: 'keep-all', overflowWrap: 'anywhere' }}>{r.dept}</td><td style={td}>{r.dayNight}</td>
+                    <td style={{ ...td, whiteSpace: 'normal', minWidth: 80, wordBreak: 'keep-all' }}>{r.type}</td><td style={td}>{r.basis}</td><td style={td} title={`2027 대학별 전형방법에 적힌 이 학과·전형 정시 인원(${r.dayNight || '주간'}). 실제 정시 인원은 수시 미충원 이월만큼 늘어납니다.${r.quota != null ? ` 학과 입학정원 ${r.quota}명.` : ''}`}>{r.quota27 != null ? (r.quota27 ? `${r.quota27}명` : <span style={{ color: '#e08a4b' }}>0명(이월만)</span>) : <span style={{ color: '#8b95a5' }}>자료 없음</span>}{r.quota != null && <span style={{ color: '#8b95a5', fontSize: 11 }}> / 정원 {r.quota}</span>}</td><td style={td}>{fmt(r.rate, 2)}</td>
                   </tr>
                   {why && (
                     <tr><td colSpan={15} style={{ ...td, whiteSpace: 'normal', background: '#161d26' }}>
