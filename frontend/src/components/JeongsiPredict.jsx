@@ -700,7 +700,7 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
       <div style={box}>
         <div style={{ overflow: 'auto', maxHeight: 640 }}>
           <table style={{ borderCollapse: 'collapse', width: '100%' }}>
-            <thead><tr>{['담기', '판정', '합격 가능성', '내 위치', '왜?', '2027', '설립', '대학', '지역', '학과', '주/야', '전형', '기준', '2027 정시 계획', '경쟁률'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
+            <thead><tr>{['담기', '대학', '학과', '판정', '합격 가능성', '내 위치', '왜?', '2027', '설립', '지역', '주/야', '전형', '기준', '2027 정시 계획', '경쟁률'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
             <tbody>{list.slice(0, 600).map((r, i) => {
               const key = `${r.univ}|${r.dept}|${r.type}|${r.dayNight}|${i}`;
               const open = opened.has(key);
@@ -711,13 +711,14 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
                 <Fragment key={key}>
                   <tr>
                     <td style={td}><StarBtn on={picks?.has(pickKey(r, 'college'))} onClick={() => picks?.toggle(r, 'college')} /></td>
+                    <td style={{ ...td, whiteSpace: 'normal', minWidth: 110, maxWidth: 170, wordBreak: 'keep-all' }}>{r.univ}</td><td style={{ ...td, fontWeight: 700, whiteSpace: 'normal', minWidth: 130, wordBreak: 'keep-all', overflowWrap: 'anywhere' }}>{r.dept}</td>
                     <td style={td}>{r.b ? <b style={{ color: r.b.color }}>{r.b.label}</b> : <span style={{ color: r.hold?.kind === 'soft' ? '#d4a640' : '#8b95a5', whiteSpace: 'normal', display: 'inline-block', minWidth: 90 }} title={r.hold?.why}>{r.hold ? r.hold.label : unjudged(r)}{r.hold?.kind === 'soft' && <><br /><span style={{ fontSize: 11 }}>성적만으로 판단 불가</span></>}{r.similar && <><br /><span style={{ fontSize: 11 }}>작년 «{r.similar.dept}»?</span></>}</span>}</td>
                     <td style={td}>{r.prob != null && r.quota27 === 0 ? <span title="2027 정시 계획 인원이 0명 — 수시에서 이월된 자리가 생길 때의 가능성"><span style={{ fontSize: 11, color: '#8b95a5' }}>이월 시 </span><ProbCell p={r.prob} /></span> : <ProbCell p={r.prob} />}</td>
                     <td style={td}><PosBar r={r} /></td>
                     <td style={td}><WhyButton an={r.an} open={why} onClick={toggleWhy} /></td>
                     <td style={td}><ChangeBadge ch={r.ch} open={open} onClick={toggle} /></td>
                     <td style={td}>{r.est}</td>
-                    <td style={td}>{r.univ}</td><td style={td}>{r.region}</td><td style={{ ...td, whiteSpace: 'normal', minWidth: 150, wordBreak: 'keep-all', overflowWrap: 'anywhere' }}>{r.dept}</td><td style={td}>{r.dayNight}</td>
+                    <td style={td}>{r.region}</td><td style={td}>{r.dayNight}</td>
                     <td style={{ ...td, whiteSpace: 'normal', minWidth: 80, wordBreak: 'keep-all' }}>{r.type}</td><td style={td}>{r.basis}</td><td style={td} title={`2027 대학별 전형방법에 적힌 이 학과·전형 정시 인원(${r.dayNight || '주간'}). 실제 정시 인원은 수시 미충원 이월만큼 늘어납니다.${r.quota != null ? ` 학과 입학정원 ${r.quota}명.` : ''}`}>{r.quota27 != null ? (r.quota27 ? `${r.quota27}명` : <span style={{ color: '#e08a4b' }}>0명(이월만)</span>) : <span style={{ color: '#8b95a5' }}>자료 없음</span>}{r.quota != null && <span style={{ color: '#8b95a5', fontSize: 11 }}> / 정원 {r.quota}</span>}</td><td style={td}>{fmt(r.rate, 2)}</td>
                   </tr>
                   {why && (
