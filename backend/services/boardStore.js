@@ -279,7 +279,7 @@ export async function getStudentIdByCode(code) {
 // 학생 셀프 업로드 개수 (남용 방지 상한 체크용)
 export async function countStudentUploads(studentId) {
   const { rows } = await getPool().query(
-    `SELECT COUNT(*)::int AS n FROM ef_files WHERE student_id = $1 AND kind LIKE '학생업로드%'`, [studentId]);
+    `SELECT COUNT(*)::int AS n FROM ef_files WHERE student_id = $1 AND kind LIKE '학생업로드%' AND kind NOT LIKE '학생업로드-겨울%'`, [studentId]);
   return rows[0]?.n ?? 0;
 }
 

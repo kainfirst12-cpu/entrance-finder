@@ -4,6 +4,7 @@ import { univLabel } from '../univName';
 import RoadmapView from './RoadmapView';
 import InterviewPractice from './InterviewPractice';
 import StudentNews from './StudentNews';
+import StudentWinter from './StudentWinter';
 import NewsFrame from './NewsFrame';
 
 // 학생 셀프 페이지 — 선생님이 발급한 열람 코드만으로 본인 내용을 본다.
@@ -169,6 +170,7 @@ export default function StudentSelfView({ onBack }) {
           <button onClick={() => { setData(null); setCode(''); setActiveCode(''); }} style={S.outBtn}>나가기</button>
         </div>
 
+        <StudentWinter code={activeCode} />
         <StudentNews code={activeCode} />
 
         {roadmaps.length > 0 && (

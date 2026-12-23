@@ -19,7 +19,7 @@ import InterviewStrategy from './components/InterviewStrategy';
 import SeminarDeck from './components/SeminarDeck';
 import JeongsiGuide from './components/JeongsiGuide';
 import NewsManager from './components/NewsManager';
-import WinterConsult from './components/WinterConsult';
+import WinterHome from './components/WinterHome';
 import CourseHelper from './components/CourseHelper';
 import Dashboard from './components/Dashboard';
 import AdminDashboard from './components/AdminDashboard';
@@ -587,7 +587,7 @@ export default function App() {
           <NewsManager onAuthError={handleLogout} />
         )}
         {view === 'winter' && role === 'admin' && (
-          <WinterConsult
+          <WinterHome
             getActiveKey={getActiveKey}
             selectedModel={selectedModel}
             aiGroup={modelConfig[selectedModel]?.group || selectedModel}

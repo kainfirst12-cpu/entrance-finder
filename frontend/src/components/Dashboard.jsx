@@ -12,7 +12,7 @@ const ACTIONS = [
   { key: 'interview', icon: '🎤', label: '면접 전략', desc: '대학별 문항·예시 답안·평가표 매핑', color: '#d6a24a', bg: 'rgba(214,162,74,0.16)' },
   { key: 'jeongsi', icon: '🎯', label: '정시 가이드', desc: '실채점 위치·대학별 반영·가나다군 조합 (패스파인더 전용)', color: '#d4a640', bg: 'rgba(212,166,64,0.16)', adminOnly: true, hideWhenLocked: true },
   { key: 'news', icon: '📰', label: '소식란', desc: '뉴스·메시지·보고서를 내 학생에게 공개 (패스파인더 전용)', color: '#C9A45C', bg: 'rgba(201,164,92,0.16)', adminOnly: true, hideWhenLocked: true },
-  { key: 'winter', icon: '❄️', label: '겨울방학 컨설팅', desc: '예비 고2·고3 학생부 5단계 → 결과물 6종 (패스파인더 전용)', color: '#8fb3ff', bg: 'rgba(143,179,255,0.16)', adminOnly: true, hideWhenLocked: true },
+  { key: 'winter', icon: '❄️', label: '겨울방학 컨설팅', desc: '8주 주차판 · 학생부 결과물 6종 (패스파인더 전용)', color: '#8fb3ff', bg: 'rgba(143,179,255,0.16)', adminOnly: true, hideWhenLocked: true },
   { key: 'seminar', icon: '📽️', label: '설명회 자료 만들기', desc: '담당 학교 성취도 분석 → 설명회 PPT', color: '#00b765', bg: 'rgba(0,183,101,0.14)', hideWhenLocked: true },
   { key: 'course', icon: '🧭', label: '과목 선택 보조', desc: '목표 학과 권장과목 → 2·3학년 이수 계획', color: '#8b5cf6', bg: 'rgba(139,92,246,0.14)', hideWhenLocked: true },
   { key: 'list', icon: '👥', label: '학생 목록', desc: '저장된 분석 목록', color: '#5b86d6', bg: 'rgba(91,134,214,0.16)' },

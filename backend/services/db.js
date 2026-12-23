@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import { NEWS_SCHEMA } from './newsStore.js';
 import { MATERIAL_SCHEMA } from './materialStore.js';
 import { WINTER_SCHEMA } from './winterConsult.js';
+import { WINTER_WEEKS_SCHEMA } from './winterWeeks.js';
 
 const { Pool } = pg;
 
@@ -329,6 +330,7 @@ export async function initDb() {
 
     await pool.query(NEWS_SCHEMA); // 📰 소식란
     await pool.query(WINTER_SCHEMA); // ❄️ 겨울방학 컨설팅
+    await pool.query(WINTER_WEEKS_SCHEMA); // 🗓 겨울방학 주차판
     await pool.query(MATERIAL_SCHEMA); // 📚 학생 수행평가 자료함
 
     // 대표 내신(전 교과 환산 등급) — 분석 폼에 입력한 값을 그대로 보관한다.
