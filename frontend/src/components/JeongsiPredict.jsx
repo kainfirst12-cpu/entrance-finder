@@ -259,7 +259,7 @@ function UnivPosBar({ r, mine }) {
   if (r.pct70 == null) return <span style={small}>백분위 컷 미공개</span>;
   const d = r.diff, c50 = r.pct50 != null ? r.pct50 - r.pct70 : null;
   return (
-    <div style={{ width: 220 }}>
+    <div style={{ width: 186 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
         <span>{d != null ? <>나 <b>{fmt(mine)}</b></> : <span style={small}>{r.practical ? '실기 반영 — 비교 안 함' : '내 성적 없음'}</span>}</span>
         {d != null && <b style={{ color: r.b?.color }}>70%컷{d === 0 ? '과 같음' : `보다 ${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}`}</b>}
