@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import { API_BASE } from '../apiBase';
 import { univLabel } from '../univName';
-import RoadmapView from './RoadmapView';
+import StudentRoadmap from './StudentRoadmap';
 import InterviewPractice from './InterviewPractice';
 import StudentNews from './StudentNews';
 import StudentWinter from './StudentWinter';
@@ -94,9 +94,9 @@ export default function StudentSelfView({ onBack }) {
       method: opts.method || 'GET',
       headers: opts.body ? { 'Content-Type': 'application/json' } : undefined,
       body: opts.body ? JSON.stringify(opts.body) : undefined,
-    });
-    const j = await res.json().catch(() => ({ success: false, message: '서버 응답 오류' }));
-    if (!j.success) { setRmMsg('⚠ ' + (j.message || '처리 실패')); return false; }
+    }).catch(() => null);
+    const j = (await res?.json().catch(() => null)) || { success: false };
+    if (!j.success) { setRmMsg('⚠ 저장하지 못했어. ' + (j.message || '잠시 뒤 다시 해 줘.')); return false; }
     await reload();
     return true;
   };
@@ -158,8 +158,6 @@ export default function StudentSelfView({ onBack }) {
   const fmtSize = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
   const { student, records, placements, uploads = [], roadmaps = [], jeongsiReco = null } = data;
-  const allItems = roadmaps.flatMap(r => r.items || []);
-  const doneCount = allItems.filter(i => i.done).length;
   const day = (v) => String(v).slice(0, 10).replace(/-/g, '.');
   const tabs = [
     ['todo', '할 일'],
@@ -198,12 +196,7 @@ export default function StudentSelfView({ onBack }) {
 
         {roadmaps.length > 0 && (
           <div {...panel('road')}>
-            <section className="sv-card">
-              <h2>생기부 로드맵</h2>
-              <p className="sv-note" style={{ marginBottom: 14 }}>{allItems.length}개 중 {doneCount}개 했어. 끝낸 것에 체크해.</p>
-              {rmMsg && <p className="sv-msg bad" style={{ margin: '0 0 10px' }}>{rmMsg}</p>}
-              <RoadmapView roadmaps={roadmaps} renderMd={mdPreview} onToggle={rmToggle} onSaveItem={rmSaveItem} onDeleteItem={rmDeleteItem} onAddItem={rmAddItem} />
-            </section>
+            <StudentRoadmap roadmaps={roadmaps} renderMd={mdPreview} error={rmMsg} onToggle={rmToggle} onSaveItem={rmSaveItem} onDeleteItem={rmDeleteItem} onAddItem={rmAddItem} />
           </div>
         )}
 

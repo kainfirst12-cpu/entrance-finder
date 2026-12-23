@@ -2,7 +2,7 @@ import { useState } from 'react';
 import VerifyPanel from './VerifyPanel';
 import SendToPapa from './SendToPapa';
 
-// 생기부 로드맵 체크리스트 — 학생 페이지(라이트)와 선생님 보드(다크) 공용.
+// 생기부 로드맵 체크리스트 — 선생님 보드용. 학생 페이지는 StudentRoadmap 을 쓴다.
 // 데이터는 부모가 들고 있고, 이 컴포넌트는 핸들러만 호출한다(호출 후 부모가 새로 고침).
 
 const SECTION_ORDER = ['과목별 설계', '타임라인', '남은 작업', '기타'];

@@ -1,7 +1,7 @@
 /* 학생 페이지 전용 — 앱(선생님 화면)의 어두운 테마와 섞이지 않게 모두 .sv 안에 둔다 */
 .sv { --ink: #14224a; --text: #28344d; --dim: #5d6a82; --line: #dfe5ef; --soft: #f4f6fb; --blue: #2558c4; --green: #17704a; --red: #b83227;
   min-height: 100vh; background: #edf0f7; color: var(--text); font-size: 15px; line-height: 1.65; word-break: keep-all; overflow-wrap: anywhere; }
-.sv button, .sv select, .sv textarea { font: inherit; }
+:where(.sv) :is(button, select, textarea) { font: inherit; }
 .sv button { cursor: pointer; }
 .sv button:disabled { cursor: default; }
 .sv :focus-visible { outline: 3px solid #f0b43c; outline-offset: 2px; }
@@ -53,4 +53,97 @@
 .sv-rec > i { font-style: normal; font-size: 13.5px; font-weight: 700; color: var(--blue); }
 .sv-body { padding: 4px 0 16px; overflow-x: auto; }
 .sv-chip { flex: none; min-width: 48px; padding: 3px 10px; border-radius: 8px; text-align: center; font-size: 13px; font-weight: 800; }
+/* 로드맵 */
+.sv ul { margin: 0; padding: 0; list-style: none; }
+.sv .sv-body ul { padding-left: 20px; list-style: disc; }
+.sv h4 { margin: 20px 0 6px; font-size: 15px; font-weight: 800; color: var(--ink); }
+.sv summary { cursor: pointer; list-style: none; }
+.sv summary::-webkit-details-marker { display: none; }
+.road > summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.road > summary h2 { margin: 0; }
+.road > summary span { font-size: 14px; color: var(--dim); }
+.road-bar { height: 8px; margin: 12px 0 14px; border-radius: 8px; background: #e6ebf4; overflow: hidden; }
+.road-bar span { display: block; height: 100%; border-radius: 8px; background: var(--green); }
+.road-read { margin-bottom: 8px; padding: 0 14px; border-radius: 11px; background: var(--soft); }
+.road-read > summary { padding: 11px 0; font-weight: 700; color: var(--blue); }
+.road-read > p { margin: 0; padding-bottom: 14px; white-space: pre-wrap; }
+.road h4 { display: flex; justify-content: space-between; }
+.road h4 span { font-weight: 600; color: var(--dim); }
+.road-item { border-top: 1px solid var(--line); }
+.road-item[aria-busy=true] { opacity: .55; }
+.road-row { display: flex; align-items: flex-start; }
+.road-check { flex: none; width: 44px; min-height: 52px; margin-left: -9px; padding: 0; border: 0; background: none; }
+.road-check span { display: block; width: 26px; height: 26px; margin: 0 auto; border: 2px solid #8592aa; border-radius: 8px; background: #fff; color: #fff; font-weight: 900; line-height: 21px; }
+.road-item.done .road-check span { background: var(--green); border-color: var(--green); }
+.road-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 11px 0; border: 0; background: none; color: var(--text); text-align: left; }
+.road-name .grow { flex: 1; min-width: 0; }
+.road-name b { display: block; font-size: 16px; font-weight: 700; color: var(--ink); line-height: 1.45; }
+.road-name small { font-size: 13.5px; color: var(--dim); }
+.road-name i { font-style: normal; font-size: 13.5px; font-weight: 700; color: var(--blue); }
+.road-item.done .road-name b { color: var(--dim); font-weight: 600; }
+.road-more { padding: 0 0 16px 35px; }
+.road-more p { margin: 0 0 12px; white-space: pre-wrap; }
+.road-new { padding: 12px 0; }
+.road-memo { padding: 11px 14px; border-radius: 11px; background: var(--soft); }
+.road-memo b { display: block; font-size: 13px; color: var(--dim); }
+.road-add { min-height: 44px; padding: 0; border: 0; background: none; color: var(--blue); font-weight: 700; }
+.road-more label, .iv-field { display: block; margin-bottom: 12px; font-size: 14px; font-weight: 700; color: var(--ink); }
+.road-more input, .road-more textarea, .iv-field input, .iv-field select, .iv textarea { display: block; width: 100%; min-height: 46px; margin-top: 5px; padding: 10px 12px; border: 1px solid #c4cee0; border-radius: 11px; background: #fff; color: var(--text); font: inherit; font-size: 16px; font-weight: 400; resize: vertical; }
+
+/* 면접 연습 */
+.iv-seg { display: flex; gap: 4px; margin-bottom: 16px; padding: 4px; border-radius: 12px; background: var(--soft); }
+.iv-seg button { flex: 1; min-height: 42px; border: 0; border-radius: 9px; background: none; color: var(--dim); font-weight: 600; }
+.iv-seg button[aria-pressed=true] { background: #fff; color: var(--ink); font-weight: 800; box-shadow: 0 1px 4px #14224a24; }
+.iv-lead { margin: 0 0 16px; font-size: 16px; }
+.iv-ok { margin: 0 0 16px; padding: 11px 14px; border-radius: 11px; background: #e7f4ed; color: var(--green); }
+.iv-pick { min-width: 0; margin: 0 0 16px; padding: 0; border: 0; }
+.iv-pick legend { margin-bottom: 7px; padding: 0; font-weight: 800; color: var(--ink); }
+.iv-pick legend small { font-weight: 500; color: var(--dim); }
+.iv-pick button { position: relative; display: block; width: 100%; min-height: 50px; margin-bottom: 7px; padding: 10px 44px 10px 14px; border: 1px solid #c4cee0; border-radius: 12px; background: #fff; color: var(--dim); text-align: left; }
+.iv-pick button b { display: block; }
+.iv-pick button small { font-size: 13.5px; }
+.iv-pick button[aria-pressed=true] { border-color: var(--blue); background: #f0f5fe; }
+.iv-pick button[aria-pressed=true] b { color: var(--ink); }
+.iv-pick button[aria-pressed=true]::after { content: '✓'; position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: var(--blue); font-weight: 900; }
+.iv-check { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.iv-check input { flex: none; width: 21px; height: 21px; margin: 0; accent-color: var(--blue); }
+.iv-opt { margin: 12px 0; padding: 0 14px; border-radius: 12px; background: var(--soft); }
+.iv-opt > summary { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; }
+.iv-opt > summary i { flex: none; font-style: normal; font-weight: 700; color: var(--blue); }
+.iv-opt > p { margin: 0; padding-bottom: 12px; white-space: pre-wrap; }
+.iv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0 10px; }
+.iv-go { width: 100%; min-height: 52px; margin-top: 8px; font-size: 16.5px; }
+.iv-skip { display: block; width: 100%; min-height: 46px; margin-top: 4px; border: 0; background: none; color: var(--dim); }
+.iv-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.iv-top small { display: block; font-size: 13.5px; color: var(--dim); }
+.iv-top button { flex: none; }
+.iv-passage { max-height: 300px; overflow-y: auto; margin-bottom: 14px; padding: 13px 15px; border-radius: 12px; background: var(--soft); white-space: pre-wrap; }
+.iv-passage b { display: block; font-size: 13px; color: var(--dim); }
+.sv .iv-q { margin-bottom: 8px; }
+.iv-time { margin: 14px 0; text-align: center; font-size: 40px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--blue); }
+.iv-time span { display: block; font-size: 14px; font-weight: 600; color: var(--dim); }
+.iv-time.prep { color: #96600a; }
+.iv-time.last { color: var(--red); }
+.iv-tip { margin: 0 0 8px; padding: 12px 15px; border-radius: 12px; background: var(--soft); }
+.iv-tip b { display: block; font-size: 13px; color: var(--dim); }
+.iv-count { margin: 7px 0 10px; }
+.iv-two { display: flex; gap: 8px; }
+.iv-two > * { flex: 1; justify-content: center; min-height: 52px; }
+.sv-btn2.iv-live { border-color: var(--red); color: var(--red); }
+.iv-mine { margin: 0 0 6px; padding: 12px 15px; border-radius: 12px; background: var(--soft); white-space: pre-wrap; }
+.iv-audio { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 12px; }
+.iv-audio audio { max-width: 100%; height: 44px; }
+.iv-fb li { position: relative; margin: 0 0 6px; padding-left: 14px; }
+.iv-fb li::before { content: '·'; position: absolute; left: 2px; font-weight: 900; }
+.sv .iv-fb.good h4 { color: var(--green); }
+.sv .iv-fb.fix h4 { color: #96600a; }
+.iv-follow { margin: 6px 0 10px; }
+.iv-follow p { margin: 0 0 4px; font-size: 16px; }
+.iv-follow .sv-btn2 { margin-top: 8px; }
+.iv-past { padding-bottom: 18px; }
+.iv-past h4 { margin-top: 12px; }
+.iv-past p { margin: 0 0 6px; }
+.iv-past .sv-row { margin-top: 12px; }
+.sv-rec .iv-has { display: block; color: var(--green); font-weight: 700; }
+
 @media (max-width: 480px) { .sv-card { padding: 18px 16px; } .sv-steps { gap: 4px; } .sv-tabs .sv-wrap { padding: 0 6px; } }

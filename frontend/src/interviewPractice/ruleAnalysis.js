@@ -65,42 +65,42 @@ export function analyzeAnswer({ question = '', answer = '', durationSec = 0, tar
 
   const good = [], fix = [], next = [];
   if (!chars) {
-    fix.push('답변이 비어 있습니다. 한 문장이라도 소리 내어 말하고 적어 보세요.');
+    fix.push('답이 비어 있어. 한 문장이라도 소리 내어 말하고 적어 봐.');
   } else {
-    if (chars < band.lo * 0.8) fix.push(`분량이 짧습니다(${chars}자). ${targetSec}초 답변은 ${band.lo}~${band.hi}자가 알맞습니다 — 구체적인 장면을 한 문장 더하세요.`);
-    else if (chars > band.hi * 1.15) fix.push(`분량이 깁니다(${chars}자). 실제로 말하면 약 ${estSec}초라 ${targetSec}초를 넘깁니다 — 결론과 장면 하나만 남기세요.`);
-    else good.push(`분량이 알맞습니다(${chars}자 · 말하면 약 ${estSec}초).`);
+    if (chars < band.lo * 0.8) fix.push(`답이 짧아(${chars}자). ${targetSec}초면 ${band.lo}~${band.hi}자가 알맞아. 직접 한 일을 한 문장 더해 봐.`);
+    else if (chars > band.hi * 1.15) fix.push(`답이 길어(${chars}자). 말하면 약 ${estSec}초라 ${targetSec}초를 넘어. 결론과 장면 하나만 남겨 봐.`);
+    else good.push(`길이가 알맞아(${chars}자, 말하면 약 ${estSec}초).`);
 
-    if (structure.conclusion) good.push('첫 문장에서 결론을 먼저 말했습니다.');
-    else { fix.push('첫 문장이 결론이 아닙니다. 질문에 대한 답을 첫 문장에 바로 말하세요.'); next.push('첫 문장 = 질문에 대한 한 줄 답'); }
+    if (structure.conclusion) good.push('첫 문장에서 결론을 먼저 말했어.');
+    else { fix.push('첫 문장에 결론이 안 보여. 질문에 대한 답부터 말해 봐.'); next.push('첫 문장에서 질문에 한 줄로 답하기'); }
 
-    if (structure.scene) good.push('실제 활동 장면이 들어 있습니다.');
-    else { fix.push('추상적인 설명만 있습니다. 직접 한 활동의 장면(무엇을, 어떻게)을 넣으세요.'); next.push('활동 한 장면을 "언제·무엇을·어떻게"로 한 문장'); }
+    if (structure.scene) good.push('직접 한 활동이 들어 있어.');
+    else { fix.push('직접 한 활동이 잘 안 보여. 무엇을 어떻게 했는지 넣어 봐.'); next.push('활동 하나를 언제, 무엇을, 어떻게 했는지 한 문장으로 말하기'); }
 
-    if (structure.lesson) good.push('배운 점·변화가 드러납니다.');
-    else next.push('마지막 문장 = 그 경험으로 배운 점이나 달라진 점');
+    if (structure.lesson) good.push('배운 점이 들어 있어.');
+    else next.push('마지막 문장에서 배운 점이나 달라진 점 말하기');
 
     // 근거는 판단·의견을 묻는 질문에서만 따진다('맡은 역할은?'에 근거를 요구하면 잔소리가 된다)
-    if (!structure.reason && /왜|이유|생각|의견|입장|판단|동의|찬성|반대|어떻게 보/.test(question)) fix.push('판단의 근거(왜 그렇게 생각했는지)가 보이지 않습니다.');
+    if (!structure.reason && /왜|이유|생각|의견|입장|판단|동의|찬성|반대|어떻게 보/.test(question)) fix.push('왜 그렇게 생각했는지가 안 보여.');
 
     if (topics.length) {
-      if (usedTopics.length) good.push(`학생부 소재를 썼습니다: ${usedTopics.slice(0, 3).join(', ')}.`);
-      else { fix.push('학생부에 있는 활동이 답변에 나오지 않습니다. 면접관은 학생부를 보며 묻습니다.'); next.push(`쓸 만한 소재: ${topics.slice(0, 3).join(' / ')}`); }
+      if (usedTopics.length) good.push(`생기부에 있는 활동을 썼어: ${usedTopics.slice(0, 3).join(', ')}.`);
+      else { fix.push('생기부에 있는 활동이 답에 안 나와. 면접관은 생기부를 보면서 물어봐.'); next.push(`이런 활동을 써 보기: ${topics.slice(0, 3).join(' / ')}`); }
     }
 
-    if (qWords.length >= 2 && qHit.length === 0) fix.push('질문의 핵심 낱말이 답변에 없습니다. 질문에서 벗어나지 않았는지 확인하세요.');
+    if (qWords.length >= 2 && qHit.length === 0) fix.push('질문에 나온 중요한 낱말이 답에 없어. 다른 이야기를 한 건 아닌지 봐.');
 
-    if (avgLen > 75) fix.push(`문장이 깁니다(평균 ${avgLen}자). 말할 때는 한 문장에 한 가지만 담으세요.`);
-    if (repeated.length) fix.push(`같은 말이 반복됩니다: ${repeated.join(', ')}.`);
-    if (fillerHits.length) fix.push(`추임새가 들어갔습니다: ${fillerHits.map((x) => `"${x.f}" ${x.n}회`).join(', ')}.`);
+    if (avgLen > 75) fix.push(`문장이 길어(평균 ${avgLen}자). 한 문장에 한 가지만 말해 봐.`);
+    if (repeated.length) fix.push(`같은 말이 여러 번 나와: ${repeated.join(', ')}.`);
+    if (fillerHits.length) fix.push(`습관처럼 나온 말이 있어: ${fillerHits.map((x) => `"${x.f}" ${x.n}회`).join(', ')}.`);
     if (rate != null) {
-      if (rate > RATE_HI) fix.push(`말이 빠릅니다(분당 약 ${rate}자). 문장 끝에서 반 박자 쉬세요.`);
-      else if (rate < RATE_LO) fix.push(`말이 느리거나 멈춘 시간이 깁니다(분당 약 ${rate}자). 말할 순서를 먼저 정하고 시작하세요.`);
-      else good.push(`말하기 속도가 안정적입니다(분당 약 ${rate}자).`);
+      if (rate > RATE_HI) fix.push(`말이 빨라(1분에 약 ${rate}자). 문장 끝에서 잠깐 쉬어 봐.`);
+      else if (rate < RATE_LO) fix.push(`말이 느리거나 오래 멈췄어(1분에 약 ${rate}자). 말할 순서를 먼저 정하고 시작해 봐.`);
+      else good.push(`말하는 속도가 알맞아(1분에 약 ${rate}자).`);
     }
-    if (!structure.major && /지원|전공|학과|진로|대학/.test(question)) next.push('마지막에 지원 전공과 연결하는 한 문장');
+    if (!structure.major && /지원|전공|학과|진로|대학/.test(question)) next.push('마지막에 지원하는 학과와 잇는 한 문장 넣기');
   }
-  if (!next.length && chars) next.push('같은 구조를 유지하고, 꼬리질문에도 한 장면으로 답해 보기');
+  if (!next.length && chars) next.push('이 순서 그대로, 이어진 질문에도 장면 하나로 답해 보기');
 
   return {
     chars, sentences: sentences.length, avgLen, estSec, rate, band, targetSec,
