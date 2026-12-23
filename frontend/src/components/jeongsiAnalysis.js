@@ -150,8 +150,13 @@ export function analyzeRow(r, sc, mine, lookup) {
   if (myH != null && c.h != null && myH - c.h >= 2) notes.push(`한국사 ${myH}등급 — 70% 위치 합격자 ${c.h}등급(감점 폭은 대학마다 다름)`);
 
   // 2) 평균백분위 위치(50%컷 = 합격자 가운데)
-  if (mine != null && r.pct50 != null && mine >= r.pct50) pros.push(`${r.usedTxt || '국수탐'} 평균 ${r1(mine)} — 합격자 50%컷(가운데) ${r.pct50}보다도 높음`);
+  if (mine != null && r.pct50 != null && mine >= r.pct50) pros.push(`${r.fx ? '대학 환산점수' : `${r.usedTxt || '국수탐'} 평균`} ${r1(mine)} — 합격자 50%컷(가운데) ${r.pct50}보다도 높음`);
 
+  if (r.fx && r.diff != null) notes.push(`대학 환산식(2026: ${r.fx.txt})으로 계산한 내 점수 ${mine} — 컷도 같은 환산점수(100점 기준)`);
+  if (r.fx?.need) notes.push(r.fx.need);
+  if (r.pub) notes.push(`대학 공개: ${r.pub}`);
+  if (r.noCut === 'priv') notes.push(r.pub ? '학생의 백분위 평균과 바로 견줄 수 없는 점수라 합격 판정은 하지 않음 — 대학 입학처 성적 산출로 확인' : '작년 합격 점수를 찾지 못해 합격 판정은 하지 않음 — 대학 입학처에 문의');
+  if (r.src) notes.push(`출처: ${r.src}`);
   if (r.usedTxt && r.diff != null) notes.push(r.pick
     ? `잘 본 영역을 골라 반영하는 대학 — 작년 컷도 국·수·탐 중 ${r.used.length}개만의 평균이라 ${r.usedTxt}(${r1(mine)})로 비교${r.ref27?.st === 'same' ? '(2027도 같은 방식, 어디가 확인)' : ''}`
     : `작년 컷에 실린 영역에 맞춰 ${r.usedTxt}(${r1(mine)})로 비교`);
@@ -165,7 +170,7 @@ export function analyzeRow(r, sc, mine, lookup) {
   // 3) 유웨이 자료집(주요대): 반영비율·영어 점수·가산점·한국사
   let adj = null;
   const u = lookup ? lookup(r, sc, track) : {};
-  if (u.reflect && p.k != null && p.m != null && p.t != null) {
+  if (u.reflect && !r.fx && p.k != null && p.m != null && p.t != null) {
     let pe = null;
     if (u.english && /비율/.test(u.english[2]) && myE != null) {
       const top = n(u.english[3]), me = n(u.english[2 + myE]);
@@ -227,10 +232,10 @@ export function analyzeRow(r, sc, mine, lookup) {
   // 한 줄 요약
   const weakArea = cons.find((x) => /^(국어|수학|탐구\(.*?\)|탐구) 백분위/.test(x));
   const summary = r.diff == null ? ''
-    : r.diff >= 0 && weakArea ? `평균은 컷보다 ${sign(r.diff)}이지만 ${weakArea.split(' — ')[0]}이 합격자보다 낮아 반영비율에 따라 흔들릴 수 있음`
-      : r.diff < 0 && r.diff >= -6 && pros.length > cons.length ? `평균은 컷보다 ${sign(r.diff)}이지만 유리한 점이 더 많아 노려볼 만함`
-        : r.diff >= 0 ? `평균이 컷보다 ${sign(r.diff)} — ${cons.length ? '불리한 점을 확인하고 지원' : '눈에 띄는 불리한 점 없음'}`
-          : `평균이 컷보다 ${sign(r.diff)} — ${pros.length ? '유리한 점이 있으나 상향 지원' : '불리'}`;
+    : r.diff >= 0 && weakArea ? `${r.fx ? '환산점수는' : '평균은'} 컷보다 ${sign(r.diff)}이지만 ${weakArea.split(' — ')[0]}이 합격자보다 낮아 반영비율에 따라 흔들릴 수 있음`
+      : r.diff < 0 && r.diff >= -6 && pros.length > cons.length ? `${r.fx ? '환산점수는' : '평균은'} 컷보다 ${sign(r.diff)}이지만 유리한 점이 더 많아 노려볼 만함`
+        : r.diff >= 0 ? `${r.fx ? '환산점수가' : '평균이'} 컷보다 ${sign(r.diff)} — ${cons.length ? '불리한 점을 확인하고 지원' : '눈에 띄는 불리한 점 없음'}`
+          : `${r.fx ? '환산점수가' : '평균이'} 컷보다 ${sign(r.diff)} — ${pros.length ? '유리한 점이 있으나 상향 지원' : '불리'}`;
   return { pros, cons, notes, adj, summary };
 }
 

@@ -107,6 +107,16 @@ export function rowScore(r, p, inq) {
   const best = t !== p.t && used.includes('t');
   return { mine, t, used, usedTxt: n === 3 && !best ? '' : ['k', 'm', 't'].filter((k) => used.includes(k)).map((k) => (k === 't' && best ? '탐구1' : AREA_NM[k])).join('·') };
 }
+// 대학 환산식(r.fx, 가천·서경)이 공개된 학과: 작년 컷이 환산점수라 학생도 같은 식으로 계산한다(100점 기준). 영어 등급이 없으면 계산하지 않는다.
+export function fxScore(fx, p, inq, eng, his) {
+  const xs = inq.filter((x) => x != null);
+  const v = { k: p.k, m: p.m, t: fx.t1 && xs.length === 2 ? Math.max(...xs) : p.t, e: fx.e?.[Number(eng) - 1] ?? null };
+  const need = [...Object.keys(fx.w || {}), ...(fx.top ? [...fx.top[0]] : [])];
+  if (need.some((a) => v[a] == null)) return null;
+  let sum = Object.entries(fx.w || {}).reduce((a, [k, w]) => a + v[k] * w, 0);
+  if (fx.top) { const best = [...fx.top[0]].map((a) => v[a]).sort((a, b) => b - a); fx.top[1].forEach((w, i) => { sum += best[i] * w; }); }
+  return Math.round((sum / 100 + (fx.h?.[Number(his) - 1] ?? 0)) * 100) / 100;
+}
 export function makeUnivScorer(sc, sections) {
   const changesFor = sections?.length ? buildChangeIndex(sections) : null;
   const lookup = sections?.length ? buildUwayLookup(sections, reflectWeights) : null;
@@ -122,9 +132,10 @@ export function makeUnivScorer(sc, sections) {
     const ch = uw || m27.length ? { ...uw, items: [...m27, ...(uw?.items || [])] } : null;
     const r = { ...r0, group2026: r0.group, group: ch?.group2027 || r0.group, ch };
     const practical = isPractical(r);
-    const s = ready ? rowScore(r, p, [num(sc.inq1Pct), num(sc.inq2Pct)]) : null;
-    const diff = !practical && s && r.pct70 != null ? Math.round((s.mine - r.pct70) * 10) / 10 : null;
-    return { ...r, practical, diff, mine: s?.mine ?? null, used: s?.used, usedTxt: s?.usedTxt || '', myT: s?.t, b: bandOf(diff), est: estType(r), prob: practical || !s ? null : admitProb(s.mine, r, ch) };
+    const inq = [num(sc.inq1Pct), num(sc.inq2Pct)];
+    const s = !ready ? null : r.fx ? { mine: fxScore(r.fx, p, inq, eng, his), t: p.t } : rowScore(r, p, inq);
+    const diff = !practical && s?.mine != null && r.pct70 != null ? Math.round((s.mine - r.pct70) * 10) / 10 : null;
+    return { ...r, practical, diff, mine: s?.mine ?? null, needEng: !!(r.fx && ready && !eng), used: s?.used, usedTxt: s?.usedTxt || '', myT: s?.t, b: bandOf(diff), est: estType(r), prob: practical || !s ? null : admitProb(s.mine, r, ch) };
   };
   const analyze = (x) => {
     if (!ready || x.practical) return x;
@@ -278,12 +289,13 @@ const UNIV_BAR = `linear-gradient(90deg, ${[...BANDS].reverse().map((b, i) => `$
 function UnivPosBar({ r }) {
   const mine = r.mine;
   const small = { fontSize: 11, color: '#8b95a5' };
+  if (r.noCut === 'priv') return <div style={{ ...small, whiteSpace: 'normal', width: 200, wordBreak: 'keep-all' }}>{r.pub ? <>대학 공개: {r.pub}</> : '작년 점수 비공개'}</div>;
   if (r.pct70 == null) return <span style={small}>{r.noCut ? <>컷 자료 없음<br />{r.noCut === 'one' ? '대학이 1로 채워 올림' : '백분위 대신 등급을 올림'}</> : '백분위 컷 미공개'}</span>;
   const d = r.diff, c50 = r.pct50 != null ? r.pct50 - r.pct70 : null;
   return (
     <div style={{ width: 160 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
-        <span>{d != null ? <>나 <b>{fmt(mine)}</b></> : <span style={small}>{r.practical ? '실기 반영 — 비교 안 함' : '내 성적 없음'}</span>}</span>
+        <span>{d != null ? <>나 <b>{fmt(mine)}</b></> : <span style={small}>{r.practical ? '실기 반영 — 비교 안 함' : r.fx && r.needEng ? '영어 등급을 넣으면 비교' : '내 성적 없음'}</span>}</span>
         {d != null && <b style={{ color: r.b?.color }}>70%컷{d === 0 ? '과 같음' : `보다 ${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}`}</b>}
       </div>
       {d != null && (
@@ -293,6 +305,7 @@ function UnivPosBar({ r }) {
         </div>
       )}
       <div style={small}>70%컷 <b>{fmt(r.pct70)}</b> · <span style={{ color: d != null && c50 != null ? '#d9b84a' : undefined }}>50%컷 {fmt(r.pct50)}</span></div>
+      {d != null && r.fx && <div style={{ ...small, color: '#7fb2e5', whiteSpace: 'normal', wordBreak: 'keep-all' }}>대학 환산식({r.fx.txt})으로 비교</div>}
       {d != null && r.usedTxt && <div style={{ ...small, color: '#7fb2e5', whiteSpace: 'normal' }}>{r.pick ? '잘 본 영역' : '반영 영역'} {r.usedTxt}끼리 비교</div>}
     </div>
   );
@@ -429,7 +442,7 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
         && matchQ(`${r.univ} ${r.dept} ${r.type}`, f.q)
         && (!f.univs.length || f.univs.includes(r.univ))
         && inField(r.dept, f.field)
-        && (f.mine ? picks?.has(pickKey(r, 'univ')) : (!ready || near == null || (r.diff != null && Math.abs(r.diff) <= near) || (r.noCut && !r.practical && (f.q || f.univs.length)))))
+        && (f.mine ? picks?.has(pickKey(r, 'univ')) : (!ready || near == null || (r.diff != null && Math.abs(r.diff) <= near) || ((r.noCut || r.needEng) && (!r.practical || r.noCut === 'priv') && (f.q || f.univs.length || f.kind === 'edu')))))
       .map(U.analyze)
       .filter((r) => !f.lean || (r.an && (f.lean === 'pro' ? r.an.pros.length > r.an.cons.length : r.an.cons.length === 0)))
       .sort((a, b) => (b.pct70 ?? -1) - (a.pct70 ?? -1));
@@ -494,7 +507,7 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
           판정과 «내 위치» 막대는 «학생 국수탐 백분위 평균 − 작년(2026) 정시 70%컷» 차이로만 나눕니다(막대 다섯 칸 = 판정 다섯 구간, 컷이 일부 영역만의 평균인 학과는 학생도 같은 잣대로 비교하고 파란 글로 표시 — «잘 본 영역»은 골라서 반영하는 대학 — 작년 컷이 2026 방식의 평균이라 비교는 2026 방식으로 하고, 2027에 달라진 대학은 «2027» 칸과 «왜?»에 적었습니다, 노란 눈금 = 50%컷, 대학 환산점수 순위로 뽑은 학생의 백분위라 70%컷보다 낮은 학과도 있음): 안정 +3 이상 · 적정 0~+3 · 소신 −3~0 · 상향 −6~−3 · 어려움 −6 미만.
           «합격 가능성 %»는 작년(다개년 자료가 있으면 2024~2026) 최종 등록자 50%·70%컷 분포로 내 점수가 합격선보다 얼마나 위인지를 어림한 숫자입니다 — 모의지원(올해 지원자) 자료가 아니므로 참고로만 보세요. 2027 변경·군 이동 학과는 폭을 넓게 잡습니다. «모집(2026)»은 작년 인원이고 2027 학과별 인원은 모집요강에서 확인하세요.{' '}
           대학 환산식(표준점수·가중치)·가산점·영어·한국사·올해 모집인원 변화는 반영하지 않은 참고용입니다. 원서 전에는 «대학별 반영 비교»와 유웨이 진단을 같이 보세요.
-          백분위 컷을 공개하지 않은 {noPct}개 학과는 판정에서 빠집니다.
+          백분위 컷을 공개하지 않은 {noPct}개 학과는 판정에서 빠지고, 대학 이름으로 찾으면 대학이 공개한 다른 점수(등급·표준점수 등)와 함께 보입니다.
           {U.hasChanges
             ? <>«2027» 칸: 어디가 2027 전형평가기준에서 확인한 수능 반영방법 변경과 유웨이 2027 정시 자료집(«🔁 변경 사항» 탭)에 실린 변경을 붙였습니다. <b style={{ color: '#e05b7a' }}>⚠ 군 이동</b>은 이 학과 모집군이 바뀐 것으로, 군 필터·합격 가능성 표는 <b>2027 모집군</b> 기준입니다. <b style={{ color: '#e08a4b' }}>⚠ 2027 변경</b>은 그 대학(일부는 학과)의 반영 비율·영어 점수·반영 영역·수학/탐구 지정·학생부 반영 등이 바뀐 것으로, 작년 컷과 그대로 비교하기 어렵습니다. 가산점·영어 등급 점수처럼 작은 변경은 표시가 없을 수 있으니 원서 전에 모집요강을 확인하세요. 올해 신설 학과는 작년 결과가 없어 목록에 없습니다.{' '}</>
             : null}
@@ -538,7 +551,7 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
                     <td style={td}><StarBtn on={picks?.has(pickKey(r, 'univ'))} onClick={() => picks?.toggle(r, 'univ')} /></td>
                     <td style={{ ...td, whiteSpace: 'normal', minWidth: 100, maxWidth: 170, wordBreak: 'keep-all' }}>{r.univ}</td><td style={{ ...td, fontWeight: 700, whiteSpace: 'normal', minWidth: 130, wordBreak: 'keep-all', overflowWrap: 'anywhere' }}>{r.dept}</td>
                     <td style={td}>{r.group || '-'}{r.group2026 && r.group2026 !== r.group && <span style={{ color: '#e05b7a', fontSize: 11 }}> (작년 {r.group2026})</span>}</td>
-                    <td style={td}>{r.practical ? <span style={{ color: '#8b95a5', fontWeight: 700 }} title="실기 점수 비중이 커서 수능 백분위만으로 판정하지 않습니다">🎨 실기 반영</span> : r.noCut ? <span style={{ color: '#8b95a5', fontWeight: 700 }}>자료 없음</span> : ready ? <Cells b={r.b} /> : '-'}</td>
+                    <td style={td}>{r.practical ? <span style={{ color: '#8b95a5', fontWeight: 700 }} title="실기 점수 비중이 커서 수능 백분위만으로 판정하지 않습니다">🎨 실기 반영</span> : r.noCut ? <span style={{ color: '#8b95a5', fontWeight: 700 }}>{r.noCut === 'priv' ? '판정 안 됨' : '자료 없음'}</span> : ready ? <Cells b={r.b} /> : '-'}</td>
                     <td style={td}><ProbCell p={r.prob} /></td>
                     <td style={td}><UnivPosBar r={r} /></td>
                     <td style={td}><WhyButton an={r.an} open={why} onClick={toggleWhy} /></td>

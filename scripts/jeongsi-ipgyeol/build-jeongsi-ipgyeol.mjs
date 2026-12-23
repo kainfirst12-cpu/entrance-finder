@@ -3,6 +3,7 @@
 // 그다음: cd backend && node scripts/jeongsi-ipgyeol-upload.mjs  (운영 DB 에 올리기)
 import { areaRule } from "./area-rules.mjs";
 import { method27 } from "./method27.mjs";
+import { official, officialRows } from "./official.mjs";
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "fs";
 import path from "path";
 import { OUT, DATA_DIR, num, clean } from "./lib.mjs";
@@ -16,7 +17,7 @@ import { OUT, DATA_DIR, num, clean } from "./lib.mjs";
 export function normalizeAdigaTable(g) {
   let hdr = 0;
   while (hdr < g.length && /모집시기/.test(clean(g[hdr][0]))) hdr++;
-  if (!hdr) return { cols: null, head: null, rows: [] };
+  if (!hdr) return { cols: null, head: null, rows: [], bare: [] };
   const width = Math.max(...g.map((r) => r.length));
   const head = Array.from({ length: width }, (_, j) => [...new Set(g.slice(0, hdr).map((r) => clean(r[j])).filter(Boolean))].join(" "));
   const find = (...res) => head.findIndex((h) => res.every((re) => re.test(h)));
@@ -35,7 +36,7 @@ export function normalizeAdigaTable(g) {
     t2s: a70(/탐구2/, /사탐/), t2g: a70(/탐구2/, /과탐/), t2j: a70(/탐구2/, /직탐/),
     h: a70(/한국사/), e: a70(/영어/),
   };
-  const rows = [];
+  const rows = [], bare = []; // bare: 모집은 했지만 점수를 안 올린 줄 — 대학 입학처 자료로 채울 대학만 쓴다(official.mjs)
   for (const r of g.slice(hdr)) {
     const t = (k) => (cols[k] >= 0 ? clean(r[cols[k]]) : "");
     const v = (k) => (cols[k] >= 0 ? num(r[cols[k]]) : null);
@@ -46,14 +47,14 @@ export function normalizeAdigaTable(g) {
     const row = { dept, type: t("type"), track: t("track"), group: (period.match(/[가나다]/) || [""])[0],
       recruit: v("recruit"), rate: v("rate"), fill: v("fill"),
       pct50: v("pct50"), pct70: v("pct70"), conv50: v("conv50"), conv70: v("conv70"), convTotal: v("convTotal") };
-    if ([row.pct70, row.pct50, row.conv70, row.conv50].every((x) => x == null)) continue;
+    if ([row.pct70, row.pct50, row.conv70, row.conv50].every((x) => x == null)) { if (row.recruit > 0) bare.push(row); continue; }
     // 영역별 70%컷: 값이 하나라도 있을 때만 붙인다(없는 칸은 null). 0 은 «해당 없음»이라 null 로 본다.
     const c70 = {};
     for (const [k, i] of Object.entries(area)) { const x = i >= 0 ? num(r[i]) : null; if (x != null && x > 0) c70[k] = x; }
     if (Object.keys(c70).length) row.c70 = c70;
     rows.push(row);
   }
-  return { cols, head, rows };
+  return { cols, head, rows, bare };
 }
 
 // 어디가에 대학이 «1» 로만 채워 올린 줄(비공개·모집 0명 등)은 실제 성적이 아니다 — 그대로 두면 누구에게나 «안정»이 나온다.
@@ -87,8 +88,8 @@ export function markAreas(rows) {
   }
 }
 
-function readUnivRows(dir) {
-  const rows = []; const sig = new Map(); const seen = new Set(); let missCols = 0;
+function readUnivRows(dir, withOfficial = false) {
+  const bare = []; const rows = []; const sig = new Map(); const seen = new Set(); let missCols = 0;
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".json"))) {
     const u = JSON.parse(readFileSync(path.join(dir, f), "utf8"));
     for (const tables of Object.values(u.byCode || {})) for (const g of tables) {
@@ -104,10 +105,22 @@ function readUnivRows(dir) {
         seen.add(key);
         rows.push({ unvCd: u.unvCd, univ: u.name.replace(/\[본교\]$/, ""), region: u.region, ...r });
       }
+      if (withOfficial && official[u.unvCd]) for (const r of n.bare) {
+        const key = [u.unvCd, r.group, r.type, r.dept].join("|");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        bare.push({ unvCd: u.unvCd, univ: u.name.replace(/\[본교\]$/, ""), region: u.region, ...r });
+      }
     }
   }
   const fake = dropFakeCuts(rows);
   markAreas(rows);
+  if (withOfficial) {
+    const o = officialRows(bare);
+    rows.push(...o.rows);
+    console.log(`  대학 입학처 자료로 채운 대학 ${new Set(o.rows.map((r) => r.unvCd)).size}곳 ${o.rows.length}행 — 판정 ${o.rows.filter((r) => r.pct70 != null).length} · 점수 비교 안 됨 ${o.rows.filter((r) => r.noCut).length}`);
+    for (const m of o.miss) console.warn(`  ⚠ ${m}`);
+  }
   for (const r of rows) { const m = method27(r); if (m) r.ref27 = m; } // 2027 수능 반영방법(어디가 2027 전형평가기준)
   return { rows, sig, missCols, fake };
 }
@@ -124,7 +137,7 @@ function histIndex(rows) {
 function buildUniv() {
   const dir = path.join(OUT, "adiga-jeongsi-raw");
   if (!existsSync(dir)) { console.warn("4년제 원본 없음 — scrape-adiga-jeongsi.mjs 먼저"); return null; }
-  const { rows, sig, missCols, fake } = readUnivRows(dir);
+  const { rows, sig, missCols, fake } = readUnivRows(dir, true);
   // 다개년 추이: ADIGA_SYR=2025·2024 로 받은 원본이 있으면 행마다 hist { 2025: {pct50,pct70,recruit,rate,fill}, … }
   const years = [];
   // HIST_YEARS= (빈 값)이면 추이를 붙이지 않는다 — 수집이 덜 끝났을 때
@@ -149,7 +162,7 @@ function buildUniv() {
   if (missCols) console.warn(`  ⚠ «백분위 70% 평균백분위» 칸을 못 찾은 표 ${missCols}개`);
   console.log("고른 칸(머리글) 종류:");
   [...sig.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).forEach(([h, c]) => console.log(`  ${c}× ${h}`));
-  return { source: `대학어디가(한국대학교육협의회) adiga.kr 대학별 입시결과 — 2026학년도 정시${years.length ? ` (추이: ${years.join("·")})` : ""}`, year: 2026, histYears: years, rows };
+  return { source: `대학어디가(한국대학교육협의회) adiga.kr 대학별 입시결과 — 2026학년도 정시, 어디가에 점수가 없는 대학은 각 대학 입학처 공개 자료${years.length ? ` (추이: ${years.join("·")})` : ""}`, year: 2026, histYears: years, rows };
 }
 
 // ── 전문대(전문대학포털 정시) ──
