@@ -222,7 +222,7 @@ export function analyzeRow(r, sc, mine, lookup) {
     else if (r.rate > 0 && r.rate < 3) pros.push(`경쟁률 ${r.rate}:1 — 지원이 적었던 학과`);
   }
   if (r.ch?.move) cons.push(`2027 모집군 이동(${r.ch.move.from}→${r.ch.move.to}) — 지원자 층이 바뀌어 작년 컷이 그대로 안 맞을 수 있음`);
-  else if (r.ch?.items?.length) cons.push('2027 반영 방법 변경 있음 — 작년 컷과 그대로 비교하기 어려움(«2027» 칸을 눌러 내용 확인)');
+  else if (r.ch?.items?.length) cons.push('2027 변경 사항 있음 — 작년 컷과 그대로 비교하기 어려움(«2027» 칸을 눌러 내용 확인)');
 
   // 한 줄 요약
   const weakArea = cons.find((x) => /^(국어|수학|탐구\(.*?\)|탐구) 백분위/.test(x));

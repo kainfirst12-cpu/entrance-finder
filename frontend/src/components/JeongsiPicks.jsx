@@ -73,7 +73,7 @@ export function pickFromRow(r, kind) {
   const an = r.an || {};
   const chg = kind === 'college'
     ? (r.ch?.items || []).map((c) => c.title).join(', ')
-    : r.ch?.move ? `모집군 이동 ${r.ch.move.from}→${r.ch.move.to}` : r.ch?.items?.length ? '2027 반영 방법 변경' : '';
+    : r.ch?.move ? `모집군 이동 ${r.ch.move.from}→${r.ch.move.to}` : r.ch?.items?.length ? '2027 변경 사항 있음' : '';
   return {
     key: pickKey(r, kind), kind, univ: r.univ, dept: r.dept, type: r.type, group: kind === 'college' ? '' : r.group,
     region: r.region, est: r.est, band: r.b?.label || r.hold?.band || '', basis: r.basis || '', unit: kind === 'college' ? r.unit || '' : '',
