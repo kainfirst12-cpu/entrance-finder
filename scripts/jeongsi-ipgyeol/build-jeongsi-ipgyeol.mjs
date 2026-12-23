@@ -2,6 +2,7 @@
 //   node build-jeongsi-ipgyeol.mjs
 // 그다음: cd backend && node scripts/jeongsi-ipgyeol-upload.mjs  (운영 DB 에 올리기)
 import { areaRule } from "./area-rules.mjs";
+import { method27 } from "./method27.mjs";
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "fs";
 import path from "path";
 import { OUT, DATA_DIR, num, clean } from "./lib.mjs";
@@ -107,6 +108,7 @@ function readUnivRows(dir) {
   }
   const fake = dropFakeCuts(rows);
   markAreas(rows);
+  for (const r of rows) { const m = method27(r); if (m) r.ref27 = m; } // 2027 수능 반영방법(어디가 2027 전형평가기준)
   return { rows, sig, missCols, fake };
 }
 // 같은 모집단위 찾기: 대학 코드 + 학과명(띄어쓰기 무시) + 전형명. 전형명이 해마다 조금 바뀌면 학과명만 같은 행이 하나일 때 그것.

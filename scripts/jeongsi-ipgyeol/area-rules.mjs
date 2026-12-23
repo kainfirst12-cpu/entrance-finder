@@ -1,5 +1,6 @@
 // 국·수·탐 중 «잘 본 영역을 골라» 반영하는 대학 — 어디가 «대학별 전형방법» 2026학년도 영역별반영비율 문구로 확인해 옮긴 것
-// (backend/data/adiga/univ/<대학코드>.json guide). 여기 없는 대학은 정해진 영역으로 보고 컷에 실린 영역끼리 비교한다.
+// (backend/data/adiga/univ/<대학코드>.json guide). 작년 컷이 2026 방식의 평균이라 이 표는 2026 기준이 맞고, 2027에 달라진 점은 method27.mjs 에 둔다.
+//  여기 없는 대학은 정해진 영역으로 보고 컷에 실린 영역끼리 비교한다.
 //  must: 컷에 실려 있으면 반드시 쓰는 영역 · pool: 나머지를 고르는 후보(영어도 후보지만 컷에 백분위가 없어 비교하지 않음)
 const T_KM = { must: "t", pool: "km" }, ANY = { must: "", pool: "kmt" }, M_KT = { must: "m", pool: "kt" }, K_MT = { must: "k", pool: "mt" };
 const RULES = {

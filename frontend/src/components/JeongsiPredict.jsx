@@ -116,7 +116,10 @@ export function makeUnivScorer(sc, sections) {
   const ready = p.k != null && p.m != null && p.t != null;
   const mine = ready ? Math.round(((p.k + p.m + p.t) / 3) * 100) / 100 : null;
   const base = (r0) => {
-    const ch = changesFor ? changesFor(r0) : null;
+    // 2027 변경 = 유웨이 자료집(주요대) + 어디가 2027 전형평가기준(수능 반영방법, r.ref27)
+    const uw = changesFor ? changesFor(r0) : null;
+    const m27 = r0.ref27?.st === 'chg' ? [{ title: '2027 수능 반영방법 변경 — 어디가 2027 전형평가기준', text: `2026: ${r0.ref27.was}\n2027: ${r0.ref27.now}` }] : [];
+    const ch = uw || m27.length ? { ...uw, items: [...m27, ...(uw?.items || [])] } : null;
     const r = { ...r0, group2026: r0.group, group: ch?.group2027 || r0.group, ch };
     const practical = isPractical(r);
     const s = ready ? rowScore(r, p, [num(sc.inq1Pct), num(sc.inq2Pct)]) : null;
@@ -139,10 +142,10 @@ export function makeUnivScorer(sc, sections) {
       if (r25?.recruit != null && x.recruit != null && r25.recruit !== x.recruit) an.notes.push(`모집인원 2025 ${r25.recruit}명 → 2026 ${x.recruit}명`);
       if (r25?.rate != null && x.rate != null && Math.abs(x.rate - r25.rate) >= 1.5) (x.rate < r25.rate ? an.pros : an.notes).push(`경쟁률 2025 ${r25.rate}:1 → 2026 ${x.rate}:1${x.rate > r25.rate ? ' — 올해 반대로 몰리면 컷이 내려갈 수 있음(풍선 효과)' : ''}`);
     }
-    if (prob != null) an.notes.unshift(`합격 가능성 ${probText(prob)} — ${tr ? `다개년 70%컷(기준 ${tr.ref})` : '2026 70%컷'}·50%컷 분포로 어림${an0.adj != null ? `, 반영비율 보정 ${an0.adj > 0 ? '+' : ''}${an0.adj} 포함` : ''}${x.ch ? ', 2027 변경이라 폭을 넓게 봄' : ''}`);
+    if (prob != null) an.notes.unshift(`합격 가능성 ${probText(prob)} — ${tr ? `다개년 70%컷(기준 ${tr.ref})` : '2026 70%컷'}·50%컷 분포로 어림${an0.adj != null ? `, 반영비율 보정 ${an0.adj > 0 ? '+' : ''}${an0.adj} 포함` : ''}${x.ch?.move || x.ch?.items?.length ? ', 2027 변경이라 폭을 넓게 봄' : ''}`);
     return { ...x, prob, an };
   };
-  return { ready, mine, scE, base, analyze, full: (r0) => analyze(base(r0)), hasChanges: !!changesFor };
+  return { ready, mine, scE, base, analyze, full: (r0) => analyze(base(r0)), hasChanges: true };
 }
 export function makeCollegeScorer(sc, sections) {
   const auto = collegeSuneungGrades(sc, sections);
@@ -488,12 +491,12 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
         </div>
         {ready && <div style={{ fontSize: 12.5, marginTop: 8 }}>{counts.map(([l, c]) => `${l} ${c}`).join(' · ')} <span style={{ color: '#8b95a5' }}>(지금 거른 {list.length}개 학과)</span></div>}
         <div style={note}>
-          판정과 «내 위치» 막대는 «학생 국수탐 백분위 평균 − 작년(2026) 정시 70%컷» 차이로만 나눕니다(막대 다섯 칸 = 판정 다섯 구간, 컷이 일부 영역만의 평균인 학과는 학생도 같은 잣대로 비교하고 파란 글로 표시 — «잘 본 영역»은 골라서 반영하는 대학(어디가 2026 반영방법 기준, 2027 요강 확인), 노란 눈금 = 50%컷, 대학 환산점수 순위로 뽑은 학생의 백분위라 70%컷보다 낮은 학과도 있음): 안정 +3 이상 · 적정 0~+3 · 소신 −3~0 · 상향 −6~−3 · 어려움 −6 미만.
+          판정과 «내 위치» 막대는 «학생 국수탐 백분위 평균 − 작년(2026) 정시 70%컷» 차이로만 나눕니다(막대 다섯 칸 = 판정 다섯 구간, 컷이 일부 영역만의 평균인 학과는 학생도 같은 잣대로 비교하고 파란 글로 표시 — «잘 본 영역»은 골라서 반영하는 대학 — 작년 컷이 2026 방식의 평균이라 비교는 2026 방식으로 하고, 2027에 달라진 대학은 «2027» 칸과 «왜?»에 적었습니다, 노란 눈금 = 50%컷, 대학 환산점수 순위로 뽑은 학생의 백분위라 70%컷보다 낮은 학과도 있음): 안정 +3 이상 · 적정 0~+3 · 소신 −3~0 · 상향 −6~−3 · 어려움 −6 미만.
           «합격 가능성 %»는 작년(다개년 자료가 있으면 2024~2026) 최종 등록자 50%·70%컷 분포로 내 점수가 합격선보다 얼마나 위인지를 어림한 숫자입니다 — 모의지원(올해 지원자) 자료가 아니므로 참고로만 보세요. 2027 변경·군 이동 학과는 폭을 넓게 잡습니다. «모집(2026)»은 작년 인원이고 2027 학과별 인원은 모집요강에서 확인하세요.{' '}
           대학 환산식(표준점수·가중치)·가산점·영어·한국사·올해 모집인원 변화는 반영하지 않은 참고용입니다. 원서 전에는 «대학별 반영 비교»와 유웨이 진단을 같이 보세요.
           백분위 컷을 공개하지 않은 {noPct}개 학과는 판정에서 빠집니다.
           {U.hasChanges
-            ? <>«2027» 칸: 유웨이 2027 정시 자료집(«🔁 변경 사항» 탭)에 실린 변경을 붙였습니다. <b style={{ color: '#e05b7a' }}>⚠ 군 이동</b>은 이 학과 모집군이 바뀐 것으로, 군 필터·합격 가능성 표는 <b>2027 모집군</b> 기준입니다. <b style={{ color: '#e08a4b' }}>⚠ 2027 변경</b>은 그 대학(일부는 학과)의 반영 비율·영어 점수·반영 영역·수학/탐구 지정·학생부 반영 등이 바뀐 것으로, 작년 컷과 그대로 비교하기 어렵습니다. 자료집은 주요대 위주라 표시가 없어도 바뀌었을 수 있으니 모집요강을 확인하세요. 올해 신설 학과는 작년 결과가 없어 목록에 없습니다.{' '}</>
+            ? <>«2027» 칸: 어디가 2027 전형평가기준에서 확인한 수능 반영방법 변경과 유웨이 2027 정시 자료집(«🔁 변경 사항» 탭)에 실린 변경을 붙였습니다. <b style={{ color: '#e05b7a' }}>⚠ 군 이동</b>은 이 학과 모집군이 바뀐 것으로, 군 필터·합격 가능성 표는 <b>2027 모집군</b> 기준입니다. <b style={{ color: '#e08a4b' }}>⚠ 2027 변경</b>은 그 대학(일부는 학과)의 반영 비율·영어 점수·반영 영역·수학/탐구 지정·학생부 반영 등이 바뀐 것으로, 작년 컷과 그대로 비교하기 어렵습니다. 가산점·영어 등급 점수처럼 작은 변경은 표시가 없을 수 있으니 원서 전에 모집요강을 확인하세요. 올해 신설 학과는 작년 결과가 없어 목록에 없습니다.{' '}</>
             : null}
           실기/실적위주 전형 {nPractical}개 학과는 실기 점수 비중이 커서 판정하지 않고 «실기 반영»으로만 표시합니다(«내 점수 ±» 칸을 비우면 목록에 보입니다). 출처: {d.univ.source}
         </div>
@@ -553,7 +556,7 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
                   {open && (
                     <tr><td colSpan={16} style={{ ...td, whiteSpace: 'normal', background: '#1a2029' }}>
                       {/* 목록 표가 옆으로 넓어도 펼친 글은 보이는 폭 안에서 줄바꿈되도록 왼쪽에 붙여 둔다 */}
-                      <ChangeDetail items={r.ch.items} who={r.univ} source="출처: 유웨이 2027학년도 정시 지원전략 자료집(실채점) — 자세한 표는 «🔁 변경 사항» 탭" />
+                      <ChangeDetail items={r.ch.items} who={r.univ} source={[r.ref27?.st === 'chg' && '어디가 2027학년도 전형평가기준', r.ch.items.length > (r.ref27?.st === 'chg' ? 1 : 0) && '유웨이 2027학년도 정시 지원전략 자료집(실채점, 자세한 표는 «🔁 변경 사항» 탭)'].filter(Boolean).join(' · ').replace(/^/, '출처: ')} />
                     </td></tr>
                   )}
                 </Fragment>

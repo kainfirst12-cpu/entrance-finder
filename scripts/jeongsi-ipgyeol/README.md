@@ -33,3 +33,9 @@ cd ../../backend && node scripts/jeongsi-ipgyeol-upload.mjs   # 운영 DB에 올
 - `probe` 결과에서 4년제 «백분위 70%컷»에 해당하는 머리글이 잡히는지 봅니다. `build` 출력의 «백분위 70%컷 있는 행» 수가 0이면 머리글 이름이 예상과 다른 것이니 출력 내용을 Claude에게 보여 주세요.
 - 전문대학포털은 쪽마다 양식을 다시 보내는 방식입니다. `probe`에서 `pageName`이 비어 있으면 출력 내용을 Claude에게 보여 주세요.
 - 새 학년도가 나오면 `scrape-adiga-jeongsi.mjs`의 `SYR`, `PC_YEAR=2027 node scrape-procollege.mjs`처럼 연도만 바꿔 다시 돌립니다.
+
+## 2027 수능 반영방법
+- `scrape-adiga-method.mjs` → `out/adiga-method-2027/<대학코드>.json` (어디가 2027 전형평가기준 글, `FORCE=1` 이면 다시 받음). 저장소에 올리지 않는다.
+- `area-rules.mjs` = 작년 70%컷과 비교할 때 쓰는 **2026** 선택 규칙. 작년 컷이 2026 방식의 평균이므로 2027로 바꾸지 않는다.
+- `method27.mjs` = 2027에 달라진 점(chg)·2027 방식 안내(now)·같음 확인(same)·글 없음(none). 자료 만들 때 행의 `ref27` 로 붙고, 화면의 «2027» 칸·«왜?»·합격 가능성 폭에 쓰인다.
+- 변경표 열 순서가 대학마다 다르다(동국WISE·성균관은 2026이 왼쪽). 머리글을 꼭 확인할 것.

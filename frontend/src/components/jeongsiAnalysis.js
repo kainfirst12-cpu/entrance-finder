@@ -153,8 +153,14 @@ export function analyzeRow(r, sc, mine, lookup) {
   if (mine != null && r.pct50 != null && mine >= r.pct50) pros.push(`${r.usedTxt || '국수탐'} 평균 ${r1(mine)} — 합격자 50%컷(가운데) ${r.pct50}보다도 높음`);
 
   if (r.usedTxt && r.diff != null) notes.push(r.pick
-    ? `잘 본 영역을 골라 반영하는 대학(어디가 2026 반영방법) — 작년 컷도 국·수·탐 중 ${r.used.length}개만의 평균이라 ${r.usedTxt}(${r1(mine)})로 비교. 2027 모집요강에서 선택 방식·영어 반영 확인`
+    ? `잘 본 영역을 골라 반영하는 대학 — 작년 컷도 국·수·탐 중 ${r.used.length}개만의 평균이라 ${r.usedTxt}(${r1(mine)})로 비교${r.ref27?.st === 'same' ? '(2027도 같은 방식, 어디가 확인)' : ''}`
     : `작년 컷에 실린 영역에 맞춰 ${r.usedTxt}(${r1(mine)})로 비교`);
+
+  // 2027 수능 반영방법(어디가 2027 전형평가기준) — 바뀐 대학은 작년 컷과 잣대가 달라진다
+  const m27 = r.ref27;
+  if (m27?.st === 'chg') notes.push(`2027 수능 반영방법 바뀜 — 2026: ${m27.was} → 2027: ${m27.now}`);
+  else if (m27?.st === 'now') notes.push(`2027 수능 반영방법(어디가): ${m27.now}`);
+  else if (m27?.st === 'none') notes.push('2027 수능 반영방법은 어디가에서 확인하지 못함 — 대학 모집요강 확인');
 
   // 3) 유웨이 자료집(주요대): 반영비율·영어 점수·가산점·한국사
   let adj = null;
