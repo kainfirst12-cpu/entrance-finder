@@ -13,7 +13,7 @@ import { COLLEGE_BANDS, normCollege, collegeHold, collegeBand, collegeProb, coll
 
 const box = { background: 'var(--card, #161b22)', border: '1px solid var(--border, #2a3140)', borderRadius: 10, padding: 14, marginBottom: 12 };
 const inp = { background: 'var(--bg2, #0f141b)', color: 'inherit', border: '1px solid var(--border, #2a3140)', borderRadius: 6, padding: '6px 8px' };
-const th = { position: 'sticky', top: 0, background: '#1d2430', padding: '6px 8px', borderBottom: '1px solid #2a3140', textAlign: 'left', whiteSpace: 'nowrap', fontSize: 12 };
+const th = { position: 'sticky', top: 0, zIndex: 2, background: '#1d2430', padding: '6px 8px', borderBottom: '1px solid #2a3140', textAlign: 'left', whiteSpace: 'nowrap', fontSize: 12 };
 const td = { padding: '5px 8px', borderBottom: '1px solid #222a36', fontSize: 12.5, verticalAlign: 'top', whiteSpace: 'nowrap' };
 const note = { fontSize: 11.5, color: '#8b95a5', marginTop: 8, lineHeight: 1.6 };
 const num = (v) => { const m = String(v ?? '').replace(/,/g, '').match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
