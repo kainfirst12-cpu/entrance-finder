@@ -195,7 +195,7 @@ function only27Rows(rows, m27) {
       if (seen.has(key)) continue;
       seen.add(key);
       out.push({ region: m.region, univ: m.univ, period: m.period, dept: m.dept, quota: null, dayNight, type,
-        basis: num(m.exam) ? "수능" : "학생부", unit: "등급", rate: null, avg: null, min: null, noResult: true, only27: true });
+        basis: num(m.exam) ? "수능" : num(m.record) ? "학생부" : "면접·실기", unit: "등급", rate: null, avg: null, min: null, noResult: true, only27: true });
     }
   }
   return out;

@@ -272,7 +272,8 @@ export function analyzeCollegeRow(r, mySn, myHs, myPct = null) {
     const txt = Object.entries(w).map(([k, v]) => `${RATIO_NAME[k]} ${v}`).join(' + ');
     const basisKey = r.basis === '수능' ? 'exam' : 'record';
     const soft = ['interview', 'practical', 'doc', 'etc'].reduce((t, k) => t + (w[k] || 0), 0);
-    if ((w[basisKey] || 0) >= 100) pros.push(`2027 반영 «${txt}» — ${r.basis} 성적만으로 뽑아 작년 비교가 그대로 맞음`);
+    if (r.only27) notes.push(`2027 반영 «${txt}»`); // 작년 자료가 없어 «작년과 비교»하는 말은 하지 않는다
+    else if ((w[basisKey] || 0) >= 100) pros.push(`2027 반영 «${txt}» — ${r.basis} 성적만으로 뽑아 작년 비교가 그대로 맞음`);
     else if (!w[basisKey]) {
       const otherKey = basisKey === 'exam' ? 'record' : 'exam';
       const otherName = otherKey === 'exam' ? '수능' : '학생부';

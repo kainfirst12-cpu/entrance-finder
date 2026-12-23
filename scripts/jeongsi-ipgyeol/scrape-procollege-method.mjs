@@ -6,7 +6,7 @@
 import * as cheerio from "cheerio";
 import { writeFileSync, mkdirSync } from "fs";
 import path from "path";
-import { OUT, sleep, clean, mergeCookies } from "./lib.mjs";
+import { OUT, sleep, clean, mergeCookies, UNIV_BY_CODE } from "./lib.mjs";
 
 const PAGE = "https://www.procollege.kr/web/entrance/webEntranceTypeGradeModel.do";
 const YEAR = process.argv[2] || "2027";
@@ -36,7 +36,11 @@ function parse(html) {
     const tds = $(tr).children("td");
     if (tds.length < COLS.length) return;
     const v = tds.map((_, td) => { const box = $(td).children(".defBox"); return clean(box.length ? box.children("a").first().text() : $(td).text()); }).get();
-    rows.push(Object.fromEntries(COLS.map((k, i) => [k, v[i] ?? ""])));
+    const row = Object.fromEntries(COLS.map((k, i) => [k, v[i] ?? ""]));
+    // 통합 등으로 대학 이름이 빈 줄이 있다 — 링크에 든 대학 코드로 이름을 채운다(모르는 코드는 빈 채로 두고 끝에 알림)
+    row.code = (String($(tds[1]).find("a").attr("onclick")).match(/'(\d{8})'/) || [])[1] || "";
+    if (!row.univ) row.univ = UNIV_BY_CODE[row.code] || "";
+    rows.push(row);
   });
   const last = Math.max(1, ...[...html.matchAll(/fn_linkPage\((\d+)\)/g)].map((m) => Number(m[1])));
   return { rows, last };
@@ -51,4 +55,6 @@ for (let p = 2; p <= first.last; p++) {
 }
 writeFileSync(path.join(OUT, `procollege-method-${YEAR}.json`), JSON.stringify({ year: YEAR, fetched: new Date().toISOString().slice(0, 10),
   source: "전문대학포털(한국전문대학교육협의회) procollege.kr 대학별 전형방법", rows: all }));
+const unknown = [...new Set(all.filter((r) => !r.univ).map((r) => `${r.code}(${r.region})`))];
+if (unknown.length) process.stderr.write(`⚠ 이름 없는 대학 코드: ${unknown.join(", ")} — 다른 학년도 화면에서 같은 코드의 이름을 찾아 lib.mjs UNIV_BY_CODE 에 넣으세요\n`);
 process.stderr.write(`완료: ${YEAR} 정시 ${all.length}행 (${first.last}쪽)\n`);
