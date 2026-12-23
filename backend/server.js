@@ -2517,7 +2517,7 @@ app.delete('/api/board/records/:id', requireAuth, async (req, res) => {
 });
 
 // 정시 가이드 — 학생별 수능·모의고사 성적 조회 / 저장(시험 이름 같으면 덮어씀) / 삭제
-const EXAM_SCORE_KEYS = ['kor', 'math', 'engRaw', 'hisRaw', 'inq1', 'inq1Score', 'inq2', 'inq2Score', 'kPct', 'mPct', 'tPct', 'eng', 'cgSn', 'cgHs',
+const EXAM_SCORE_KEYS = ['kor', 'math', 'engRaw', 'hisRaw', 'inq1', 'inq1Score', 'inq2', 'inq2Score', 'kPct', 'mPct', 'tPct', 'eng', 'cgSn', 'cgPct', 'cgHs',
   'korSel', 'mathSel', 'korGrade', 'mathGrade', 'hisGrade', 'inq1Name', 'inq2Name', 'inq1Pct', 'inq2Pct', 'inq1Grade', 'inq2Grade', 'inq1Raw', 'inq2Raw', 'korRaw', 'mathRaw'];
 
 // 📷 수능·모의고사 성적표 사진 → 정시 가이드 입력칸 값. 원장 AI 키(헤더)로 비전 판독, 서버 키는 쓰지 않는다.
@@ -2653,7 +2653,7 @@ function cleanPick(x) {
   return {
     key: PICK_STR(x.key, 300), kind: x.kind === 'college' ? 'college' : 'univ',
     univ: PICK_STR(x.univ, 80), dept: PICK_STR(x.dept, 120), type: PICK_STR(x.type, 120), group: PICK_STR(x.group, 4),
-    region: PICK_STR(x.region, 10), est: PICK_STR(x.est, 6), band: PICK_STR(x.band, 12), basis: PICK_STR(x.basis, 6),
+    region: PICK_STR(x.region, 10), est: PICK_STR(x.est, 6), band: PICK_STR(x.band, 12), basis: PICK_STR(x.basis, 6), unit: PICK_STR(x.unit, 6),
     diff: n(x.diff), cut: n(x.cut), avg: n(x.avg), min: n(x.min), rate: n(x.rate), recruit: n(x.recruit), my: n(x.my),
     summary: PICK_STR(x.summary, 300), pros: list(x.pros), cons: list(x.cons), notes: list(x.notes),
     chg: PICK_STR(x.chg, 300), memo: PICK_STR(x.memo, 500), addedAt: PICK_STR(x.addedAt, 30),

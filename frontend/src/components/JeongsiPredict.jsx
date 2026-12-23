@@ -5,6 +5,7 @@ import { reflectWeights } from './JeongsiGuide';
 import { locate, engHisGrades } from './JeongsiScore';
 import { FIELDS, inField, matchQ, UnivChips, pickKey, pickFromRow } from './JeongsiPicks';
 import { estType, isBranch, isEdu, REGION_GROUPS, inRegionGroup, buildUwayLookup, analyzeRow, analyzeCollegeRow } from './jeongsiAnalysis';
+import { COLLEGE_BANDS, normCollege, collegeHold, collegeBand, collegeProb, collegeLead, collegePos, gradeToPct, probText, softShare } from './collegeJudge';
 
 // 🎯 4년제 합격 판정 · 🏫 전문대 찾기 — 정시 가이드(패스파인더 전용) 안의 두 탭.
 // 자료: /api/jeongsi/ipgyeol (requireAdmin) — 어디가 2026 정시(수능위주) 70%컷, 전문대학포털 2026 정시 합격자 평균·최저.
@@ -84,21 +85,8 @@ export function admitProb(score, r, ch) {
   const tau = Math.sqrt((0.6 * sigma) ** 2 + wobble ** 2);
   return clampP(Phi((score - (cut - sigma / 2)) / tau));
 }
-export function collegeProb(my, r) {
-  if (my == null || r.unit !== '등급' || (r.avg == null && r.min == null)) return null;
-  // 2027 에 이 기준(수능/학생부)을 아예 안 보면 작년 등급으로 % 를 낼 수 없다
-  const w = r.m27?.w;
-  if (w && Object.keys(w).length && !w[r.basis === '수능' ? 'exam' : 'record']) return null;
-  // 작년 미달(지원자 < 자리) — 최저 등급 근처까지는 거의 붙었다. 최저보다 많이 나쁘면 그만큼 낮춘다.
-  if (r.rate != null && r.rate > 0 && r.rate < 1) return clampP(r.min == null || my <= r.min + 1 ? 0.92 : 0.92 - 0.25 * (my - r.min - 1));
-  const avg = r.avg ?? r.min - 1, min = r.min ?? r.avg + 1;
-  // 평균=최저(합격자 1~2명)면 분포를 알 수 없어 폭을 넓게(σ 최소 0.5)
-  const sigma = Math.min(2.5, Math.max(0.5, (min - avg) / 1.645));
-  const tau = Math.sqrt((0.6 * sigma) ** 2 + (r.ch?.strong ? 0.8 : 0.4) ** 2);
-  return clampP(Phi(((avg + sigma) - my) / tau));
-}
 const probColor = (p) => (p == null ? '#8b95a5' : p >= 80 ? '#3fb27f' : p >= 60 ? '#7cc46b' : p >= 40 ? '#d4a640' : p >= 20 ? '#e08a4b' : '#e05b7a');
-export const ProbCell = ({ p }) => (p == null ? '-' : <b style={{ color: probColor(p) }} title="작년 입결 분포로 어림한 참고 숫자(모의지원 자료 아님) — 표 아래 «합격 가능성 %» 설명 참고">약 {p}%</b>);
+export const ProbCell = ({ p }) => (p == null ? '-' : <b style={{ color: probColor(p) }} title="작년 입결 분포로 어림한 참고 숫자(모의지원 자료 아님) — 표 아래 «합격 가능성 %» 설명 참고">{probText(p)}</b>);
 
 // ── 판정 계산 한 벌 — 판정 표와 «담은 후보 다시 계산»이 같이 쓴다 ──
 // 4년제: 군은 2027 모집군 기준(자료집 군 이동 반영), 작년 군은 group2026. «왜?»(an)는 따로(표는 거른 뒤에만 계산)
@@ -133,7 +121,7 @@ export function makeUnivScorer(sc, sections) {
       if (r25?.recruit != null && x.recruit != null && r25.recruit !== x.recruit) an.notes.push(`모집인원 2025 ${r25.recruit}명 → 2026 ${x.recruit}명`);
       if (r25?.rate != null && x.rate != null && Math.abs(x.rate - r25.rate) >= 1.5) (x.rate < r25.rate ? an.pros : an.notes).push(`경쟁률 2025 ${r25.rate}:1 → 2026 ${x.rate}:1${x.rate > r25.rate ? ' — 올해 반대로 몰리면 컷이 내려갈 수 있음(풍선 효과)' : ''}`);
     }
-    if (prob != null) an.notes.unshift(`합격 가능성 약 ${prob}% — ${tr ? `다개년 70%컷(기준 ${tr.ref})` : '2026 70%컷'}·50%컷 분포로 어림${an0.adj != null ? `, 반영비율 보정 ${an0.adj > 0 ? '+' : ''}${an0.adj} 포함` : ''}${x.ch ? ', 2027 변경이라 폭을 넓게 봄' : ''}`);
+    if (prob != null) an.notes.unshift(`합격 가능성 ${probText(prob)} — ${tr ? `다개년 70%컷(기준 ${tr.ref})` : '2026 70%컷'}·50%컷 분포로 어림${an0.adj != null ? `, 반영비율 보정 ${an0.adj > 0 ? '+' : ''}${an0.adj} 포함` : ''}${x.ch ? ', 2027 변경이라 폭을 넓게 봄' : ''}`);
     return { ...x, prob, an };
   };
   return { ready, mine, scE, base, analyze, full: (r0) => analyze(base(r0)), hasChanges: !!changesFor };
@@ -142,23 +130,32 @@ export function makeCollegeScorer(sc, sections) {
   const auto = collegeSuneungGrades(sc, sections);
   const autoSn = auto.top2 ?? auto.all;
   const mySn = num(sc.cgSn) ?? autoSn, myHs = num(sc.cgHs);
+  const autoPct = auto.pct.top2 ?? auto.pct.all;
+  const myPct = num(sc.cgPct) ?? autoPct;
   const full = (r) => {
-    const my = r.basis === '수능' ? mySn : myHs;
+    const n = normCollege(r), hold = collegeHold(r, n);
+    const my = r.basis !== '수능' ? (n.pct ? null : myHs) : n.pct ? myPct : mySn;
     const ch = r.chg2027?.length ? { items: r.chg2027, strong: r.chg2027.some((c) => c.strong) } : null;
-    const x = { ...r, my, b: collegeBand(my, r), ch, est: estType(r), prob: collegeProb(my, r), quota27: r.m27?.quota ?? null };
-    const an = analyzeCollegeRow(x, mySn, myHs);
+    // 판정을 못 내는 줄(hold)은 칸·% 를 모두 비운다 — 실기 70% 학과가 수능 등급만으로 «97%»로 나오던 것
+    const x = { ...r, avg: n.avg, min: n.min, n, hold, my, b: hold ? null : collegeBand(my, n), ch, est: estType(r), prob: hold ? null : collegeProb(my, r, n, ch?.strong), quota27: r.m27?.quota ?? null };
+    x.lead = hold ? null : collegeLead(my, n);
+    const an = analyzeCollegeRow(x, mySn, myHs, myPct);
     const wk = r.m27?.w && Object.keys(r.m27.w).length && !r.m27.w[r.basis === '수능' ? 'exam' : 'record'];
-    if (r.noResult) an.notes = [`작년(2026) 정시 결과 없음${r.rate === 0 ? ' — 지원자 0명' : ''} · 판정·합격 가능성을 낼 수 없음`, ...(an.notes || [])];
-    else if (x.prob != null) an.notes = [`합격 가능성 약 ${x.prob}%${x.quota27 === 0 ? '(수시 이월 자리가 생길 때)' : ''} — 2026 합격자 평균·최저 등급 분포로 어림${r.rate > 0 && r.rate < 1 ? '(작년 미달)' : ''}${r.ch?.strong ? ', 2027 반영 변경이라 폭을 넓게 봄' : ''}`, ...(an.notes || [])];
-    else if (wk && my != null) an.notes = [`합격 가능성 % 없음 — 2027에는 ${r.basis}을(를) 반영하지 않아 작년 ${r.basis} 등급으로 계산할 수 없음`, ...(an.notes || [])];
+    const top = hold ? hold.why
+      : x.prob != null ? `합격 가능성 ${probText(x.prob)}${x.quota27 === 0 ? '(수시 이월 자리가 생길 때)' : ''} — 2026 합격자 평균·최저 분포로 어림${r.rate > 0 && r.rate < 1 ? '(작년 미달)' : ''}${ch?.strong ? ', 2027 반영 변경이라 폭을 넓게 봄' : ''}`
+        : my == null ? null
+          : wk ? `합격 가능성 % 없음 — 2027에는 ${r.basis}을(를) 반영하지 않아 작년 ${r.basis} 성적으로 계산할 수 없음`
+            : r.chg2027?.some((c) => c.title === '2027 정시 모집') ? '합격 가능성 % 없음 — 2027 정시에 이 전형 모집이 확인되지 않음'
+              : softShare(r) >= 30 ? `합격 가능성 % 없음 — 면접·실기 등이 ${softShare(r)}%` : null;
+    if (top) an.notes = [top, ...(an.notes || [])];
     return { ...x, an };
   };
-  return { auto, autoSn, mySn, myHs, full };
+  return { auto, autoSn, mySn, myHs, autoPct, myPct, full };
 }
 
 // 성적이 바뀌면 담은 후보의 판정·«왜?»를 지금 성적으로 다시 계산해 저장한다(메모·담은 때는 그대로).
 // 학생을 바꾸는 동안에는 화면에 앞 학생 점수가 잠깐 남아 있으므로, 그 학생의 점수가 들어온 뒤에만 계산한다.
-const SAME_KEYS = ['band', 'diff', 'cut', 'summary', 'pros', 'cons', 'notes', 'my', 'chg', 'group', 'est', 'prob', 'recruit', 'recruitYear'];
+const SAME_KEYS = ['band', 'diff', 'cut', 'summary', 'pros', 'cons', 'notes', 'my', 'chg', 'group', 'est', 'prob', 'recruit', 'recruitYear', 'unit', 'avg', 'min'];
 // 담은 후보를 주어진 성적으로 다시 계산 — 정시 가이드(useRescorePicks)와 학생 관리 보드가 같이 쓴다
 export function rescoreItems({ items, sc, sections, rowsU, rowsC }) {
   const U = makeUnivScorer(sc, sections), C = makeCollegeScorer(sc, sections);
@@ -170,7 +167,7 @@ export function rescoreItems({ items, sc, sections, rowsU, rowsC }) {
   const next = items.map((x) => {
     const r = found.get(x.key);
     if (!r) return x; // 4년제인데 백분위가 아직 없거나, 자료에서 사라진 학과 → 그대로
-    if (x.kind === 'college' && r.my == null) return x;
+    if (x.kind === 'college' && r.my == null && !r.hold) return x;
     const fresh = pickFromRow(r, x.kind);
     const upd = { ...x, ...Object.fromEntries(SAME_KEYS.map((k) => [k, fresh[k]])) };
     if (SAME_KEYS.some((k) => JSON.stringify(upd[k]) !== JSON.stringify(x[k]))) {
@@ -525,21 +522,34 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
   );
 }
 
-// 전문대: 내 등급이 작년 합격자 평균·최저 안쪽인지
-const COLLEGE_BANDS = [
-  { label: '평균 안', color: '#3fb27f', order: 0 },
-  { label: '최저 안', color: '#7cc46b', order: 1 },
-  { label: '최저 근처', color: '#d4a640', order: 2 },
-  { label: '최저 밖', color: '#e05b7a', order: 3 },
-];
-export function collegeBand(my, r) {
-  if (my == null || r.unit !== '등급' || (r.avg == null && r.min == null)) return null;
-  if (r.avg != null && my <= r.avg) return COLLEGE_BANDS[0];
-  if (r.min != null && my <= r.min) return COLLEGE_BANDS[1];
-  if (r.min != null && my <= r.min + 0.5) return COLLEGE_BANDS[2];
-  return COLLEGE_BANDS[3];
+// 전문대: 내 성적이 작년 합격자 평균·최저 안쪽인지 — 계산은 collegeJudge.js
+// 내 위치 막대: 최저 밖 | 최저 안 | 평균 안 세 구간 위에 내 성적을 점으로 찍고, 최저와의 차이를 글로 붙인다
+function PosBar({ r }) {
+  const n = r.n, u = n.pct ? '' : '등급';
+  const pos = r.hold ? null : collegePos(r.my, n);
+  const nums = `평균 ${fmt(n.avg)} · 최저 ${fmt(n.min)}`;
+  const unit = n.est ? '점수(추정)' : r.unit;
+  const small = { fontSize: 11, color: '#8b95a5' };
+  if (n.avg == null && n.min == null) return <span style={small}>공개한 성적 없음</span>;
+  return (
+    <div style={{ width: 210 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
+        <span>{r.my != null && !r.hold ? <>나 <b>{fmt(r.my)}{u}</b></> : <span style={small}>{r.hold ? '비교 안 함' : '내 성적 없음'}</span>}</span>
+        {r.lead && <b style={{ color: r.lead.v >= 0 ? '#3fb27f' : '#e05b7a' }}>{r.lead.of}{r.lead.v === 0 ? (r.lead.of === '최저' ? '와' : '과') + ' 거의 같음' : `보다 ${r.lead.v > 0 ? '+' : '−'}${fmt(Math.abs(r.lead.v))}${r.lead.unit}`}</b>}
+      </div>
+      {pos != null && (
+        <div role="img" aria-label={`${r.b?.label || ''}, ${nums}`} title="왼쪽부터 최저 밖 · 최저 안 · 평균 안" style={{ position: 'relative', height: 8, margin: '5px 0', borderRadius: 4, background: 'linear-gradient(90deg, #e05b7a66 0 33%, #0f141b 33% 33.6%, #7cc46b77 33.6% 66.6%, #0f141b 66.6% 67.2%, #3fb27fcc 67.2%)' }}>
+          <span style={{ position: 'absolute', left: `calc(${pos}% - 6px)`, top: -2, width: 12, height: 12, borderRadius: 6, background: '#fff', border: `3px solid ${r.b?.color || '#8b95a5'}`, boxSizing: 'border-box' }} />
+        </div>
+      )}
+      <div style={small} title={n.est ? '대학이 단위를 적지 않은 숫자 — 반영 영역 백분위 평균으로 보고 비교한 추정입니다' : undefined}>{nums} <span style={{ color: n.est ? '#d4a640' : '#8b95a5' }}>({unit})</span></div>
+    </div>
+  );
 }
-
+// 목록에서 빠진(판정 못 한) 이유
+const unjudged = (r) => (r.b ? null : r.hold ? { soft: '실기·면접 비중 큼', none: '작년 결과 없음', bad: '공개 숫자 이상' }[r.hold.kind] : r.my == null ? `${r.basis} 성적 미입력` : '최저 미공개');
+// 작년 결과가 없는 줄은 원본의 기준 칸이 비어 «학생부»로 잡히므로 2027 반영 요소로 수능·학생부를 본다
+const basisOk = (r, basis) => !basis || (r.hold?.kind === 'none' && r.m27?.w ? !!r.m27.w[basis === '수능' ? 'exam' : 'record'] : r.basis === basis);
 // 전문대 «수능 평균 등급» 자동 계산 — 저장된 과목 등급(성적표), 없으면 2027 등급컷으로 구한 등급.
 // 전문대는 대학마다 국·수·영·탐 가운데 몇 개를 보는지 달라 셋 다 보여 주고, 칸이 비면 «상위 2개 평균»을 기본으로 쓴다(선생님이 모집요강에 맞춰 바꿈).
 export function collegeSuneungGrades(sc, sections) {
@@ -555,10 +565,18 @@ export function collegeSuneungGrades(sc, sections) {
     ['탐구', inq.length ? Math.min(...inq) : null],
   ].filter(([, v]) => v != null);
   const his = gr(sc.hisGrade, 'cut-history', sc.hisRaw);
-  if (!parts.length) return { parts, his, all: null, top3: null, top2: null };
+  const best = (xs) => { const v = xs.filter((x) => x != null && x > 0); return v.length ? Math.max(...v) : null; };
+  // 백분위: 성적표 값이 우선, 없는 과목(영어는 늘)은 등급을 그 등급 한가운데 백분위로 어림
+  const gOf = Object.fromEntries(parts);
+  const pctParts = [['국어', num(sc.kPct)], ['수학', num(sc.mPct)], ['영어', null], ['탐구', best([num(sc.inq1Pct), num(sc.inq2Pct)]) ?? num(sc.tPct)]]
+    .map(([k, v]) => (v != null && v > 0 ? [k, v, false] : [k, gradeToPct(gOf[k]), true])).filter(([, v]) => v != null);
+  const mean = (xs) => (xs.length ? Math.round((xs.reduce((t, x) => t + x, 0) / xs.length) * 10) / 10 : null);
+  const ps = pctParts.map(([, v]) => v).sort((a, b) => b - a);
+  const pct = { parts: pctParts, all: mean(ps), top3: ps.length >= 3 ? mean(ps.slice(0, 3)) : null, top2: ps.length >= 2 ? mean(ps.slice(0, 2)) : null };
+  if (!parts.length) return { parts, his, all: null, top3: null, top2: null, pct };
   const sorted = parts.map(([, v]) => v).sort((a, b) => a - b);
   const avg = (xs) => (xs.length ? Math.round((xs.reduce((t, x) => t + x, 0) / xs.length) * 100) / 100 : null);
-  return { parts, his, all: avg(sorted), top3: sorted.length >= 3 ? avg(sorted.slice(0, 3)) : null, top2: sorted.length >= 2 ? avg(sorted.slice(0, 2)) : null };
+  return { parts, his, all: avg(sorted), top3: sorted.length >= 3 ? avg(sorted.slice(0, 3)) : null, top2: sorted.length >= 2 ? avg(sorted.slice(0, 2)) : null, pct };
 }
 
 export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
@@ -568,7 +586,7 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
   const [whyOpen, setWhyOpen] = useState(() => new Set());
   const rows = d.college?.rows || [];
   const C = useMemo(() => makeCollegeScorer(sc, sections), [sc, sections]);
-  const { auto, autoSn, mySn, myHs } = C;
+  const { auto, autoSn, mySn, myHs, autoPct, myPct } = C;
   const regions = useMemo(() => [...new Set(rows.map((r) => r.region).filter(Boolean))].sort(), [rows]);
   const univNames = useMemo(() => [...new Set(rows.map((r) => r.univ))].sort(), [rows]);
   // base = 지역·주야·검색어만 거른 목록(요약표가 센다), list = 거기에 기준·보기 범위·표에서 고른 구간까지 거른 목록
@@ -583,12 +601,17 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
       && (!f.how || (() => { const w = r.m27?.w; if (!w) return false; const soft = (w.interview || 0) + (w.practical || 0);
         return f.how === 'gradeOnly' ? soft === 0 : f.how === 'interview' ? !!w.interview : !!w.practical; })())
       && (!f.lean || (f.lean === 'pro' ? r.an.pros.length > r.an.cons.length : r.an.cons.length === 0)))
-    .sort((a, b) => (a.b?.order ?? 9) - (b.b?.order ?? 9) || (b.min ?? 0) - (a.min ?? 0)), [rows, mySn, myHs, f.region, f.dayNight, f.q, f.chg, f.rg, f.est, f.years, f.how, f.lean, f.univs, f.field, f.mine, picks?.items]);
-  const list = useMemo(() => base.filter((r) => (!f.basis || r.basis === f.basis)
-    && (f.band ? r.b?.label === f.band : (f.mine || f.show === 'all' || (r.b && r.b.order <= (f.show === 'near' ? 2 : 1))))), [base, f.basis, f.band, f.show]);
+    .sort((a, b) => (a.b?.order ?? 9) - (b.b?.order ?? 9) || (b.prob ?? -1) - (a.prob ?? -1) || a.univ.localeCompare(b.univ, 'ko')), [rows, C, f.region, f.dayNight, f.q, f.chg, f.rg, f.est, f.years, f.how, f.lean, f.univs, f.field, f.mine, picks?.items]);
+  const list = useMemo(() => base.filter((r) => basisOk(r, f.basis)
+    && (f.show === 'un' ? !r.b : f.band ? r.b?.label === f.band && (r.basis !== '수능' || r.n.pct === (f.scale === 'pct')) : (f.mine || f.show === 'all' || (r.b && r.b.order <= (f.show === 'near' ? 2 : 1))))), [base, f.basis, f.scale, f.band, f.show]);
+  const missed = useMemo(() => {
+    const m = new Map(); let n = 0;
+    for (const r of base) if (basisOk(r, f.basis) && !r.b) { const k = unjudged(r); m.set(k, (m.get(k) || 0) + 1); n++; }
+    return { n, why: [...m.entries()].sort((a, b) => b[1] - a[1]) };
+  }, [base, f.basis]);
   const chance = useMemo(() => {
     const m = new Map();
-    for (const r of base) if (r.b) { const k = `${r.basis}|${r.b.label}`; m.set(k, (m.get(k) || 0) + 1); }
+    for (const r of base) if (r.b) { const k = `${r.basis === '수능' && r.n.pct ? '수능백분위' : r.basis}|${r.b.label}`; m.set(k, (m.get(k) || 0) + 1); }
     return m;
   }, [base]);
   if (d.loading) return <div style={box}>입결 자료를 불러오는 중…</div>;
@@ -599,25 +622,27 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
   return (
     <>
       <div style={box}>
-        <b>학생 등급 넣기</b> <span style={{ fontSize: 12, color: '#8b95a5' }}>— 대학이 수능으로 뽑았는지 학생부로 뽑았는지에 따라 맞는 등급과 비교합니다</span>
+        <b>학생 성적 넣기</b> <span style={{ fontSize: 12, color: '#8b95a5' }}>— 대학이 작년 결과를 등급으로 냈으면 등급끼리, 백분위·점수로 냈으면 백분위끼리 비교합니다</span>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
           <label style={{ fontSize: 12 }}>수능 평균 등급<br /><input style={{ ...inp, width: 100 }} placeholder={autoSn != null ? `자동 ${autoSn}` : '예: 8.5'} value={sc.cgSn || ''} onChange={(e) => setSc({ ...sc, cgSn: e.target.value })} /></label>
+          <label style={{ fontSize: 12 }}>수능 평균 백분위<br /><input style={{ ...inp, width: 100 }} placeholder={autoPct != null ? `자동 ${autoPct}` : '예: 65'} value={sc.cgPct || ''} onChange={(e) => setSc({ ...sc, cgPct: e.target.value })} /></label>
           <label style={{ fontSize: 12 }}>학생부 평균 등급<br /><input style={{ ...inp, width: 100 }} placeholder="예: 7.8" value={sc.cgHs || ''} onChange={(e) => setSc({ ...sc, cgHs: e.target.value })} /></label>
         </div>
         {auto.parts.length > 0 && (
           <div style={{ fontSize: 12, color: '#8b95a5', marginTop: 8, lineHeight: 1.7 }}>
             저장된 성적의 등급: {auto.parts.map(([k, v]) => `${k} ${v}`).join(' · ')}{auto.his != null ? ` · 한국사 ${auto.his}(전문대는 대부분 반영 안 함)` : ''}
-            {' '}— 수능 평균 등급 {[['상위 2개', auto.top2], ['상위 3개', auto.top3], [`${auto.parts.map(([k]) => k[0]).join('')} 전체`, auto.all]].filter(([, v]) => v != null).map(([l, v]) => (
-              <button key={l} className="btn" style={{ padding: '1px 7px', marginLeft: 4, fontSize: 11.5 }} onClick={() => setSc({ ...sc, cgSn: String(v) })}>{l} {v}</button>
+            <br />비교용 백분위: {auto.pct.parts.map(([k, v, g]) => `${k} ${v}${g ? '(등급 환산)' : ''}`).join(' · ')}
+            <br />반영 영역 수 고르기 {[['상위 2개', auto.top2, auto.pct.top2], ['상위 3개', auto.top3, auto.pct.top3], [`${auto.parts.map(([k]) => k[0]).join('')} 전체`, auto.all, auto.pct.all]].filter(([, v]) => v != null).map(([l, v, p]) => (
+              <button key={l} className="btn" style={{ padding: '1px 7px', marginLeft: 4, fontSize: 11.5 }} onClick={() => setSc({ ...sc, cgSn: String(v), cgPct: p != null ? String(p) : '' })}>{l} — {v}등급 · 백분위 {p ?? '-'}</button>
             ))}
-            <br />{sc.cgSn ? `지금은 직접 넣은 ${sc.cgSn}등급으로 비교합니다(칸을 비우면 자동값 사용).` : `칸이 비어 있어 자동값 ${autoSn}등급(${auto.top2 != null ? '상위 2개 평균' : '전체 평균'}, 탐구는 좋은 1과목)으로 비교합니다. 대학마다 반영 영역 수가 다르니 모집요강에 맞춰 골라 주세요.`}
+            <br />지금 비교하는 값: {mySn ?? '-'}등급{sc.cgSn ? '(직접)' : '(자동)'} · 백분위 {myPct ?? '-'}{sc.cgPct ? '(직접)' : '(자동)'} — 자동은 상위 2개 영역 평균, 탐구는 좋은 1과목입니다. 대학마다 반영 영역 수와 영어 환산표가 다르니 모집요강에 맞춰 골라 주세요.
           </div>
         )}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
           <select style={inp} value={f.show} onChange={(e) => setF({ ...f, show: e.target.value, band: '' })}>
-            <option value="in">최저 안쪽만</option><option value="near">최저 +0.5 근처까지</option><option value="all">전부</option>
+            <option value="in">최저 안쪽만</option><option value="near">최저 +0.5 근처까지</option><option value="all">전부</option><option value="un">판정 못 한 학과만</option>
           </select>
-          <select style={inp} value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value, band: '' })}><option value="">수능·학생부 모두</option><option>수능</option><option>학생부</option></select>
+          <select style={inp} value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value, band: '', scale: '' })}><option value="">수능·학생부 모두</option><option>수능</option><option>학생부</option></select>
           <select style={inp} value={f.est} onChange={(e) => setF({ ...f, est: e.target.value })}>
             <option value="">공립·사립 모두</option><option value="공립">공립(도립)</option><option>사립</option>
           </select>
@@ -650,23 +675,31 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
           </label>
         </div>
         <div style={{ fontSize: 12.5, marginTop: 8 }}>{list.length}개 학과 · {univCount}개 대학{f.band && <span style={{ color: '#8b95a5' }}> (표에서 고른 «{f.basis} {f.band}»만)</span>}</div>
+        {missed.n > 0 && (
+          <div style={{ fontSize: 12.5, marginTop: 6 }}>
+            <button type="button" className="btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => setF({ ...f, band: '', show: f.show === 'un' ? 'in' : 'un' })}>{f.show === 'un' ? '← 판정한 학과로 돌아가기' : `판정 못 한 학과 ${missed.n}개 보기`}</button>
+            <span style={{ color: '#8b95a5', marginLeft: 8 }}>{missed.why.map(([k, c]) => `${k} ${c}`).join(' · ')}</span>
+          </div>
+        )}
         <div style={note}>
-          «평균 안» = 내 등급이 작년 정시 합격자 평균보다 좋음 · «최저 안» = 합격자 최저 등급 안쪽 · «최저 근처» = 최저보다 0.5등급 이내로 낮음.
-          등급이 아닌 점수로 공개한 학과는 판정하지 않습니다. 수능·학생부 구분과 숫자는 전문대학포털에 대학이 올린 그대로이고,
+          «평균 안» = 내 성적이 작년 정시 합격자 평균보다 좋음 · «최저 안» = 합격자 최저 안쪽 · «최저 근처» = 최저보다 0.5등급(백분위 5) 이내로 낮음.
+          <b style={{ color: '#d4a640' }}>점수(추정)</b>는 대학이 단위를 적지 않은 숫자로, 100점 만점 백분위 평균으로 보고 비교했습니다. 실기·면접·서류·기타가 40% 이상인 학과는 성적만으로 판정하지 않고, 30% 이상이면 합격 가능성을 내지 않습니다.
+          합격 가능성은 작년 합격자 분포로 어림한 참고 구간이며 올해 지원자 자료가 아닙니다. 수능·학생부 구분과 숫자는 전문대학포털에 대학이 올린 그대로이고,
           대학마다 반영 영역 수(상위 2~3개 영역 등)가 달라 모집요강으로 꼭 확인하세요.
           {hasChg && <> «2027» 칸: 전문대학포털 «대학별 전형방법»의 2026·2027 정시를 학과·전형별로 비교했습니다. <b style={{ color: '#e05b7a' }}>빨강</b>은 이 학과의 반영비율(학생부·수능 비중)이 바뀌었거나 올해 이 전형으로 정시 모집을 하지 않는 경우로, 작년 등급과 그대로 비교하면 안 됩니다. <b style={{ color: '#e08a4b' }}>주황</b>은 정시 모집인원·학과 이름 변경입니다. 수시 이월 인원은 들어 있지 않습니다.</>} 출처: {d.college.source} (한국전문대학교육협의회 저작물 · 패스파인더 내부 상담용)
         </div>
       </div>
-      {(mySn != null || myHs != null) && (
-        <ChanceTable title="합격 가능성 표 — 작년 정시 합격자 등급과 비교" bands={COLLEGE_BANDS}
-          rowsDef={[mySn != null && { key: '수능', label: `수능 기준 (내 ${fmt(mySn)}등급)` }, myHs != null && { key: '학생부', label: `학생부 기준 (내 ${fmt(myHs)}등급)` }].filter(Boolean)}
+      {(mySn != null || myPct != null || myHs != null) && (
+        <ChanceTable title="합격 가능성 표 — 작년 정시 합격자 성적과 비교" bands={COLLEGE_BANDS}
+          rowsDef={[myPct != null && { key: '수능백분위', label: `수능 · 백분위·점수 공개 (내 ${fmt(myPct)})` }, mySn != null && { key: '수능', label: `수능 · 등급 공개 (내 ${fmt(mySn)}등급)` }, myHs != null && { key: '학생부', label: `학생부 기준 (내 ${fmt(myHs)}등급)` }].filter(Boolean)}
           count={(k, bl) => chance.get(`${k}|${bl}`) || 0}
-          sel={{ row: f.band ? f.basis : '', band: f.band }} onPick={({ row, band }) => setF({ ...f, basis: row, band })} />
+          sel={{ row: f.band ? (f.basis === '수능' && f.scale === 'pct' ? '수능백분위' : f.basis) : '', band: f.band }}
+          onPick={({ row, band }) => setF({ ...f, basis: row === '수능백분위' ? '수능' : row, scale: row === '수능백분위' ? 'pct' : '', band, show: f.show === 'un' ? 'in' : f.show })} />
       )}
       <div style={box}>
         <div style={{ overflow: 'auto', maxHeight: 640 }}>
           <table style={{ borderCollapse: 'collapse', width: '100%' }}>
-            <thead><tr>{['담기', '판정', '합격 가능성', '왜?', '2027', '설립', '대학', '지역', '학과', '주/야', '전형', '기준', '2027 정시 계획', '경쟁률', '합격자 평균', '합격자 최저'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
+            <thead><tr>{['담기', '판정', '합격 가능성', '내 위치', '왜?', '2027', '설립', '대학', '지역', '학과', '주/야', '전형', '기준', '2027 정시 계획', '경쟁률'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
             <tbody>{list.slice(0, 600).map((r, i) => {
               const key = `${r.univ}|${r.dept}|${r.type}|${r.dayNight}|${i}`;
               const open = opened.has(key);
@@ -677,22 +710,22 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
                 <Fragment key={key}>
                   <tr>
                     <td style={td}><StarBtn on={picks?.has(pickKey(r, 'college'))} onClick={() => picks?.toggle(r, 'college')} /></td>
-                    <td style={td}>{r.b ? <b style={{ color: r.b.color }}>{r.b.label}</b> : <span style={{ color: '#8b95a5' }}>{r.noResult ? '작년 결과 없음' : r.unit === '등급' ? (r.my == null ? '등급 입력' : '-') : r.unit}</span>}</td>
+                    <td style={td}>{r.b ? <b style={{ color: r.b.color }}>{r.b.label}</b> : <span style={{ color: r.hold?.kind === 'soft' ? '#d4a640' : '#8b95a5', whiteSpace: 'normal', display: 'inline-block', minWidth: 90 }} title={r.hold?.why}>{r.hold ? r.hold.label : unjudged(r)}{r.hold?.kind === 'soft' && <><br /><span style={{ fontSize: 11 }}>성적만으로 판단 불가</span></>}</span>}</td>
                     <td style={td}>{r.prob != null && r.quota27 === 0 ? <span title="2027 정시 계획 인원이 0명 — 수시에서 이월된 자리가 생길 때의 가능성"><span style={{ fontSize: 11, color: '#8b95a5' }}>이월 시 </span><ProbCell p={r.prob} /></span> : <ProbCell p={r.prob} />}</td>
+                    <td style={td}><PosBar r={r} /></td>
                     <td style={td}><WhyButton an={r.an} open={why} onClick={toggleWhy} /></td>
                     <td style={td}><ChangeBadge ch={r.ch} open={open} onClick={toggle} /></td>
                     <td style={td}>{r.est}</td>
                     <td style={td}>{r.univ}</td><td style={td}>{r.region}</td><td style={{ ...td, whiteSpace: 'normal' }}>{r.dept}</td><td style={td}>{r.dayNight}</td>
                     <td style={{ ...td, whiteSpace: 'normal' }}>{r.type}</td><td style={td}>{r.basis}</td><td style={td} title={`2027 대학별 전형방법에 적힌 이 학과·전형 정시 인원(${r.dayNight || '주간'}). 실제 정시 인원은 수시 미충원 이월만큼 늘어납니다.${r.quota != null ? ` 학과 입학정원 ${r.quota}명.` : ''}`}>{r.quota27 != null ? (r.quota27 ? `${r.quota27}명` : <span style={{ color: '#e08a4b' }}>0명(이월만)</span>) : <span style={{ color: '#8b95a5' }}>자료 없음</span>}{r.quota != null && <span style={{ color: '#8b95a5', fontSize: 11 }}> / 정원 {r.quota}</span>}</td><td style={td}>{fmt(r.rate, 2)}</td>
-                    <td style={td}>{fmt(r.avg)}</td><td style={{ ...td, fontWeight: 700 }}>{fmt(r.min)}</td>
                   </tr>
                   {why && (
-                    <tr><td colSpan={16} style={{ ...td, whiteSpace: 'normal', background: '#161d26' }}>
-                      <WhyDetail r={r} source="근거: 전문대학포털(한국전문대학교육협의회) 2026 정시 결과(합격자 평균·최저 등급, 모집, 경쟁률) · 2027 대학별 전형방법(반영비율·수업연한). 판정 칸은 등급 비교로만 나눕니다." />
+                    <tr><td colSpan={15} style={{ ...td, whiteSpace: 'normal', background: '#161d26' }}>
+                      <WhyDetail r={r} source="근거: 전문대학포털(한국전문대학교육협의회) 2026 정시 결과(합격자 평균·최저 등급, 모집, 경쟁률) · 2027 대학별 전형방법(반영비율·수업연한). 판정 칸은 성적 비교로만 나눕니다." />
                     </td></tr>
                   )}
                   {open && (
-                    <tr><td colSpan={16} style={{ ...td, whiteSpace: 'normal', background: '#1a2029' }}>
+                    <tr><td colSpan={15} style={{ ...td, whiteSpace: 'normal', background: '#1a2029' }}>
                       <ChangeDetail items={r.ch.items} who={r.univ} source="출처: 전문대학포털(한국전문대학교육협의회) procollege.kr 대학별 전형방법 2026·2027학년도 정시모집 비교" />
                     </td></tr>
                   )}

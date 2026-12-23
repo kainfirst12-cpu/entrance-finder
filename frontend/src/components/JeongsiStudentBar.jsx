@@ -7,7 +7,7 @@ import { readScoreSheet, clipboardImages, useImagePaste, dropProps } from './Exa
 // 성적 위치·대학별 반영·4년제 판정·전문대 탭 입력칸을 한꺼번에 채운다. 시험 이름별로 한 벌씩 저장(같은 이름이면 덮어씀).
 // 서버: GET/PUT /api/board/students/:id/exam-scores, DELETE /api/board/exam-scores/:id (ef_exam_scores)
 
-export const SCORE_KEYS = ['kor', 'math', 'engRaw', 'hisRaw', 'inq1', 'inq1Score', 'inq2', 'inq2Score', 'kPct', 'mPct', 'tPct', 'eng', 'cgSn', 'cgHs',
+export const SCORE_KEYS = ['kor', 'math', 'engRaw', 'hisRaw', 'inq1', 'inq1Score', 'inq2', 'inq2Score', 'kPct', 'mPct', 'tPct', 'eng', 'cgSn', 'cgPct', 'cgHs',
   'korSel', 'mathSel', 'korGrade', 'mathGrade', 'hisGrade', 'inq1Name', 'inq2Name', 'inq1Pct', 'inq2Pct', 'inq1Grade', 'inq2Grade', 'inq1Raw', 'inq2Raw', 'korRaw', 'mathRaw'];
 export const EXAM_PRESETS = ['2027 수능', '2026-11 수능 가채점', '2026-10 학평', '2026-09 모평', '2026-07 학평', '2026-06 모평', '2026-05 학평', '2026-03 학평'];
 export const isCsat = (exam) => /수능/.test(exam || '') && !/가채점/.test(exam || '');
