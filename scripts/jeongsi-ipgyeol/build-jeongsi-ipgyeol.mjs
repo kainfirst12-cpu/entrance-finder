@@ -182,12 +182,32 @@ function collegeChanges(r, m26, m27) {
   return out;
 }
 
-// 작년 결과 자료에 대학이 통째로 없는 곳(동양미래대·오산대 등) → 2027 전형방법의 학과를 «작년 결과 없음» 줄(only27)로 넣는다.
+// 새 학과가 작년 학과의 이름만 바꾼 것인지 어림: 흔한 앞말(글로벌·스마트·AI…)을 뗀 이름의 두 글자 조각이 60% 이상 겹치는,
+// 올해 사라진 같은 대학 학과(결과가 있는 것) 중 가장 비슷한 것. 판정에는 쓰지 않고 «참고»로만 보여 준다.
+const grams = (d) => { const s = deptKey(d).replace(/글로벌|스마트|융합|미래|첨단|AI|K-/gi, ""); return new Set([...s].slice(0, -1).map((c, i) => c + s[i + 1])); };
+function similarGone(m, gone) {
+  const a = grams(m.dept); let best = null;
+  for (const r of gone) {
+    const b = grams(r.dept); let k = 0;
+    for (const x of a) if (b.has(x)) k++;
+    const score = k / Math.max(1, Math.min(a.size, b.size));
+    if (k >= 2 && score >= 0.6 && (!best || score > best.score)) best = { score, r };
+  }
+  return best && { dept: best.r.dept, basis: best.r.basis, unit: best.r.unit, avg: best.r.avg, min: best.r.min };
+}
+// 작년 결과 자료에 없는 2027 모집 학과 → «작년 결과 없음» 줄(only27)로 넣는다.
+//   대학이 통째로 없는 곳(동양미래대·오산대 등), 결과가 있는 대학의 올해 새 학과(newDept, 2026 전형방법에도 없음)·결과만 빠진 학과.
 // 정원외 전형은 결과 비교(sameType)와 같은 기준으로 뺀다. 대학 이름이 빈 줄은 어느 대학인지 알 수 없어 뺀다.
-function only27Rows(rows, m27) {
-  const have = new Set(rows.map((r) => r.univ)), seen = new Set(), out = [];
+function only27Rows(rows, m27, m26) {
+  const by = new Map(), seen = new Set(), out = [];
+  for (const r of rows) by.set(r.univ, [...(by.get(r.univ) || []), r]);
   for (const m of m27.all) {
-    if (!m.univ || have.has(m.univ) || m.kind === "특별전형(정원외)") continue;
+    const mine = by.get(m.univ) || [];
+    // 이 학과의 결과가 있으면(이름 줄기까지 같은 것) 건너뛴다. 일반전형은 일반전형 결과가 있어야 «있음»으로 본다
+    if (mine.some((r) => (sq(r.dept) === sq(m.dept) || deptKey(r.dept) === deptKey(m.dept)) && (m.kind !== "일반전형" || r.type.startsWith("일반전형")))) continue;
+    const newDept = mine.length > 0 && !!m26 && !m26.find(m.univ, m.dept).rows.length;
+    const similar = newDept ? similarGone(m, mine.filter((r) => !r.noResult && !m27.find(r.univ, r.dept).rows.length)) : null;
+    if (!m.univ || m.kind === "특별전형(정원외)") continue;
     for (const [dayNight, seat] of [["주간", num(m.day)], ["야간", num(m.night)]]) {
       if (!seat) continue;
       const type = m.name === m.kind ? m.kind : `${m.kind.replace(/\(.*\)$/, "")}(${m.name})`;
@@ -195,7 +215,7 @@ function only27Rows(rows, m27) {
       if (seen.has(key)) continue;
       seen.add(key);
       out.push({ region: m.region, univ: m.univ, period: m.period, dept: m.dept, quota: null, dayNight, type,
-        basis: num(m.exam) ? "수능" : num(m.record) ? "학생부" : "면접·실기", unit: "등급", rate: null, avg: null, min: null, noResult: true, only27: true });
+        basis: num(m.exam) ? "수능" : num(m.record) ? "학생부" : "면접·실기", unit: "등급", rate: null, avg: null, min: null, noResult: true, only27: true, ...(newDept ? { newDept: true } : {}), ...(similar ? { similar } : {}) });
     }
   }
   return out;
@@ -210,9 +230,9 @@ function buildCollege() {
   console.log(`전문대: ${rows.length}행 · 대학 ${new Set(rows.map((r) => r.univ)).size}곳 · 등급 단위 ${rows.filter((r) => r.unit === "등급").length}행`);
   const m26 = loadMethods(Number(raw.year)), m27 = loadMethods(Number(raw.year) + 1);
   if (m27) {
-    const add = only27Rows(rows, m27);
+    const add = only27Rows(rows, m27, m26), whole = add.filter((r) => !rows.some((x) => x.univ === r.univ));
     rows.push(...add);
-    console.log(`  작년 결과에 없는 대학 ${new Set(add.map((r) => r.univ)).size}곳 ${add.length}행을 2027 전형방법에서 추가: ${[...new Set(add.map((r) => r.univ))].join(", ")}`);
+    console.log(`  작년 결과에 없는 대학 ${new Set(whole.map((r) => r.univ)).size}곳 ${whole.length}행 · 결과 있는 대학의 새 학과 ${add.filter((r) => r.newDept).length}행(비슷한 작년 학과 ${add.filter((r) => r.similar).length}) · 결과만 빠진 ${add.length - whole.length - add.filter((r) => r.newDept).length}행을 2027 전형방법에서 추가: ${[...new Set(whole.map((r) => r.univ))].join(", ")}`);
   }
   if (m26 && m27) {
     let compared = 0;

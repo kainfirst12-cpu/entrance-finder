@@ -530,7 +530,7 @@ function PosBar({ r }) {
   const nums = `평균 ${fmt(n.avg)} · 최저 ${fmt(n.min)}`;
   const unit = n.est ? '점수(추정)' : r.unit;
   const small = { fontSize: 11, color: '#8b95a5' };
-  if (n.avg == null && n.min == null) return <span style={small}>공개한 성적 없음</span>;
+  if (n.avg == null && n.min == null) return <span style={small}>{r.similar ? <>참고: 작년 비슷한 학과 {r.similar.basis}<br />평균 {fmt(r.similar.avg)} · 최저 {fmt(r.similar.min || null)} ({r.similar.unit})</> : '공개한 성적 없음'}</span>;
   return (
     <div style={{ width: 210 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
@@ -547,9 +547,9 @@ function PosBar({ r }) {
   );
 }
 // 목록에서 빠진(판정 못 한) 이유
-const unjudged = (r) => (r.b ? null : r.hold ? { soft: '실기·면접 비중 큼', none: '작년 결과 없음', bad: '공개 숫자 이상' }[r.hold.kind] : r.my == null ? `${r.basis} 성적 미입력` : '최저 미공개');
+const unjudged = (r) => (r.b ? null : r.hold ? { soft: '실기·면접 비중 큼', none: '작년 결과 없음', new: '올해 새 학과', bad: '공개 숫자 이상' }[r.hold.kind] : r.my == null ? `${r.basis} 성적 미입력` : '최저 미공개');
 // 작년 결과가 없는 줄은 원본의 기준 칸이 비어 «학생부»로 잡히므로 2027 반영 요소로 수능·학생부를 본다
-const basisOk = (r, basis) => !basis || (r.hold?.kind === 'none' && r.m27?.w ? !!r.m27.w[basis === '수능' ? 'exam' : 'record'] : r.basis === basis);
+const basisOk = (r, basis) => !basis || (['none', 'new'].includes(r.hold?.kind) && r.m27?.w ? !!r.m27.w[basis === '수능' ? 'exam' : 'record'] : r.basis === basis);
 // 전문대 «수능 평균 등급» 자동 계산 — 저장된 과목 등급(성적표), 없으면 2027 등급컷으로 구한 등급.
 // 전문대는 대학마다 국·수·영·탐 가운데 몇 개를 보는지 달라 셋 다 보여 주고, 칸이 비면 «상위 2개 평균»을 기본으로 쓴다(선생님이 모집요강에 맞춰 바꿈).
 export function collegeSuneungGrades(sc, sections) {
@@ -675,7 +675,7 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
             <input type="checkbox" checked={f.mine} onChange={(e) => setF({ ...f, mine: e.target.checked })} /> ★ 담은 학과만{picks?.items?.length ? ` (${picks.items.length})` : ''}
           </label>
         </div>
-        <div style={{ fontSize: 12.5, marginTop: 8 }}>{list.length}개 학과 · {univCount}개 대학{n27.length > 0 && <span style={{ color: '#d4a640' }}> (이 가운데 작년 결과 자료가 없는 대학 {new Set(n27.map((r) => r.univ)).size}곳 {n27.length}개 학과는 목록 맨 아래)</span>}{f.band && <span style={{ color: '#8b95a5' }}> (표에서 고른 «{f.basis} {f.band}»만)</span>}</div>
+        <div style={{ fontSize: 12.5, marginTop: 8 }}>{list.length}개 학과 · {univCount}개 대학{n27.length > 0 && <span style={{ color: '#d4a640' }}> (이 가운데 {n27.length}개는 작년 결과가 없어 목록 맨 아래{n27.some((r) => r.newDept) ? ` — 올해 새 학과 ${n27.filter((r) => r.newDept).length}개 포함` : ''})</span>}{f.band && <span style={{ color: '#8b95a5' }}> (표에서 고른 «{f.basis} {f.band}»만)</span>}</div>
         {missed.n > 0 && (
           <div style={{ fontSize: 12.5, marginTop: 6 }}>
             <button type="button" className="btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => setF({ ...f, band: '', show: f.show === 'un' ? 'in' : 'un' })}>{f.show === 'un' ? '← 판정한 학과로 돌아가기' : `판정 못 한 학과 ${missed.n}개 보기`}</button>
@@ -711,7 +711,7 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
                 <Fragment key={key}>
                   <tr>
                     <td style={td}><StarBtn on={picks?.has(pickKey(r, 'college'))} onClick={() => picks?.toggle(r, 'college')} /></td>
-                    <td style={td}>{r.b ? <b style={{ color: r.b.color }}>{r.b.label}</b> : <span style={{ color: r.hold?.kind === 'soft' ? '#d4a640' : '#8b95a5', whiteSpace: 'normal', display: 'inline-block', minWidth: 90 }} title={r.hold?.why}>{r.hold ? r.hold.label : unjudged(r)}{r.hold?.kind === 'soft' && <><br /><span style={{ fontSize: 11 }}>성적만으로 판단 불가</span></>}</span>}</td>
+                    <td style={td}>{r.b ? <b style={{ color: r.b.color }}>{r.b.label}</b> : <span style={{ color: r.hold?.kind === 'soft' ? '#d4a640' : '#8b95a5', whiteSpace: 'normal', display: 'inline-block', minWidth: 90 }} title={r.hold?.why}>{r.hold ? r.hold.label : unjudged(r)}{r.hold?.kind === 'soft' && <><br /><span style={{ fontSize: 11 }}>성적만으로 판단 불가</span></>}{r.similar && <><br /><span style={{ fontSize: 11 }}>작년 «{r.similar.dept}»?</span></>}</span>}</td>
                     <td style={td}>{r.prob != null && r.quota27 === 0 ? <span title="2027 정시 계획 인원이 0명 — 수시에서 이월된 자리가 생길 때의 가능성"><span style={{ fontSize: 11, color: '#8b95a5' }}>이월 시 </span><ProbCell p={r.prob} /></span> : <ProbCell p={r.prob} />}</td>
                     <td style={td}><PosBar r={r} /></td>
                     <td style={td}><WhyButton an={r.an} open={why} onClick={toggleWhy} /></td>
