@@ -467,6 +467,7 @@ export function UnivPredictTab({ sc, setSc, onAuthError, sections, student, exam
           {[['kPct', '국어 백분위'], ['mPct', '수학 백분위'], ['tPct', '탐구 백분위(평균)']].map(([k, l]) => (
             <label key={k} style={{ fontSize: 12 }}>{l}<br /><input style={{ ...inp, width: 100 }} value={sc[k] || ''} onChange={(e) => setSc({ ...sc, [k]: e.target.value })} /></label>
           ))}
+          <label style={{ fontSize: 12 }} title="영어까지 넣은 대학 환산식으로 비교하는 가천대·서경대 판정과 «왜?»에 씁니다. 국수탐 평균에는 들어가지 않습니다">영어 등급<br /><input style={{ ...inp, width: 70 }} inputMode="numeric" placeholder={U.scE.eng || '1~9'} value={sc.eng || ''} onChange={(e) => setSc({ ...sc, eng: e.target.value })} /></label>
           <div style={{ fontSize: 13, padding: '6px 4px' }}>국수탐 평균 <b style={{ fontSize: 16 }}>{mine == null ? '-' : fmt(mine, 2)}</b></div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
