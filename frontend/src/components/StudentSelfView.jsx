@@ -6,6 +6,7 @@ import InterviewPractice from './InterviewPractice';
 import StudentNews from './StudentNews';
 import StudentWinter from './StudentWinter';
 import NewsFrame from './NewsFrame';
+import './student.css';
 
 // 학생 셀프 페이지 — 선생님이 발급한 열람 코드만으로 본인 내용을 본다.
 // 기록·배치는 읽기 전용이고, 로드맵 체크·수정과 내 자료 올리기는 학생이 직접 한다.
@@ -63,6 +64,9 @@ export default function StudentSelfView({ onBack }) {
   const [upMsg, setUpMsg] = useState('');
   const upRef = useRef(null);
   const [rmMsg, setRmMsg] = useState('');
+  const [tab, setTab] = useState('todo');
+  const [winterN, setWinterN] = useState(null); // 공개된 주차·소식 수. null = 아직 불러오는 중
+  const [newsN, setNewsN] = useState(null);
 
   const fetchData = async (c) => {
     const res = await fetch(`${API_BASE}/api/student-view/${encodeURIComponent(c)}`);
@@ -106,14 +110,13 @@ export default function StudentSelfView({ onBack }) {
       <div style={S.center}>
         <div style={S.loginBox}>
           <div style={{ textAlign: 'center', marginBottom: 24 }}>
-            <div style={{ fontSize: 34, marginBottom: 8 }}>🎒</div>
             <h1 style={{ color: '#fff', fontSize: 20, fontWeight: 700, margin: '0 0 6px' }}>내 기록 보기</h1>
-            <p style={{ color: 'rgba(255,255,255,0.45)', fontSize: 13, margin: 0 }}>
-              선생님께 받은 학생 열람 코드를 입력하세요
+            <p style={{ color: 'rgba(255,255,255,0.72)', fontSize: 14, margin: 0 }}>
+              선생님께 받은 코드를 넣어 줘
             </p>
           </div>
           <input value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && lookup()}
-            placeholder="예: S3F9A2C1B" style={S.codeInput} />
+            placeholder="예: S3F9A2C1B" aria-label="학생 코드" style={S.codeInput} />
           {error && <p style={{ color: '#ff6b6b', fontSize: 13, margin: '10px 0 0', textAlign: 'center' }}>{error}</p>}
           <button onClick={lookup} disabled={loading} style={S.goBtn}>{loading ? '확인 중…' : '내 기록 보기'}</button>
           <button onClick={onBack} style={S.backLink}>← 선생님 로그인으로</button>
@@ -136,14 +139,14 @@ export default function StudentSelfView({ onBack }) {
       const j = await res.json();
       if (!j.success) throw new Error(j.message || '업로드 실패');
       const failed = (j.files || []).filter((f) => f.error);
-      setUpMsg(failed.length ? `일부 실패: ${failed.map(f => `${f.name}(${f.error})`).join(', ')}` : '✓ 업로드 완료 — 선생님이 확인 후 분석해 드려요');
+      setUpMsg(failed.length ? `일부 실패: ${failed.map(f => `${f.name}(${f.error})`).join(', ')}` : '✓ 올렸어. 선생님이 보고 알려 줄 거야');
       await lookup(); // 목록 갱신
     } catch (e) { setUpMsg('업로드 오류: ' + e.message); }
     finally { setUploading(false); if (upRef.current) upRef.current.value = ''; }
   };
 
   const deleteUpload = async (fileId) => {
-    if (!window.confirm('이 파일을 삭제할까요?')) return;
+    if (!window.confirm('이 파일을 지울까?')) return;
     try {
       const res = await fetch(`${API_BASE}/api/student-view/${encodeURIComponent(codeNow())}/files/${fileId}`, { method: 'DELETE' });
       const j = await res.json();
@@ -157,150 +160,137 @@ export default function StudentSelfView({ onBack }) {
   const { student, records, placements, uploads = [], roadmaps = [], jeongsiReco = null } = data;
   const allItems = roadmaps.flatMap(r => r.items || []);
   const doneCount = allItems.filter(i => i.done).length;
+  const day = (v) => String(v).slice(0, 10).replace(/-/g, '.');
+  const tabs = [
+    ['todo', '할 일'],
+    roadmaps.length > 0 && ['road', '로드맵'],
+    ['talk', '면접 연습'],
+    (placements.length > 0 || jeongsiReco?.text) && ['apply', '지원'],
+    ['mine', '내 기록'],
+  ].filter(Boolean);
+  const leave = () => { setData(null); setCode(''); setActiveCode(''); setTab('todo'); setWinterN(null); setNewsN(null); setOpenRec(null); setUpMsg(''); setRmMsg(''); };
+  // 탭을 옮겨도 쓰던 글과 연습이 사라지지 않게, 화면을 없애지 않고 가리기만 한다
+  const panel = (id) => ({ id: `sv-p-${id}`, role: 'tabpanel', 'aria-labelledby': `sv-t-${id}`, hidden: tab !== id });
   return (
-    <div style={S.viewPage}>
-      <div style={S.viewShell}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+    <div className="sv">
+      <header className="sv-top">
+        <div className="sv-wrap sv-who">
           <div>
-            <h1 style={{ fontSize: 21, fontWeight: 800, margin: 0, color: '#1c2733' }}>🎒 {student.name} 학생 페이지</h1>
-            <p style={{ color: '#5c6b7c', fontSize: 13, margin: '4px 0 0' }}>
-              {[student.school, student.grade, student.major && `희망 ${student.major}`, student.target_univ && `목표 ${student.target_univ}`].filter(Boolean).join(' · ')}
-            </p>
+            <h1>{student.name}</h1>
+            <p>{[student.school, student.grade, student.major && `희망 ${student.major}`, student.target_univ && `목표 ${student.target_univ}`].filter(Boolean).join(' · ')}</p>
           </div>
-          <button onClick={() => { setData(null); setCode(''); setActiveCode(''); }} style={S.outBtn}>나가기</button>
+          <button type="button" onClick={leave} className="sv-out">나가기</button>
         </div>
-
-        <StudentWinter code={activeCode} />
-        <StudentNews code={activeCode} />
-
-        {roadmaps.length > 0 && (
-          <>
-            <div style={S.secTitle}>
-              🗺 생기부 로드맵 — 하나씩 해내고 체크하세요
-              <span style={{ float: 'right', fontSize: 12.5, fontWeight: 700, color: doneCount === allItems.length ? '#1a7f4e' : '#1d6fd6' }}>
-                전체 {doneCount}/{allItems.length} 달성
-              </span>
-            </div>
-            {rmMsg && <div style={{ color: '#d64545', fontSize: 12.5, margin: '0 0 8px' }}>{rmMsg}</div>}
-            <RoadmapView
-              roadmaps={roadmaps}
-              renderMd={mdPreview}
-              onToggle={rmToggle}
-              onSaveItem={rmSaveItem}
-              onDeleteItem={rmDeleteItem}
-              onAddItem={rmAddItem}
-            />
-          </>
-        )}
-
-        {jeongsiReco?.text && (
-          <>
-            <div style={S.secTitle}>
-              🎯 정시 지원 추천 — 선생님이 정리한 가·나·다군 지원안
-              <span style={{ float: 'right', fontSize: 12, fontWeight: 600, color: '#8492a5' }}>
-                {[jeongsiReco.exam, jeongsiReco.shared_at && `${new Date(jeongsiReco.shared_at).toLocaleDateString('ko-KR')} 공개`].filter(Boolean).join(' · ')}
-              </span>
-            </div>
-            <div style={{ background: '#fff', border: '1px solid #e3e9f1', borderRadius: 12, padding: '12px 16px', fontSize: 13.5, lineHeight: 1.7, color: '#26313e', overflowX: 'auto' }}
-              dangerouslySetInnerHTML={{ __html: mdPreview(jeongsiReco.text) }} />
-            <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              {['pdf', 'docx'].map((f) => (
-                <a key={f} href={`${API_BASE}/api/student-view/${encodeURIComponent(codeNow())}/jeongsi-reco/${f}`} style={{ ...S.outBtn, textDecoration: 'none' }}>
-                  {f === 'pdf' ? '📕 PDF로 받기' : '📄 Word로 받기'}
-                </a>
-              ))}
-              <span style={{ fontSize: 12, color: '#8492a5' }}>원서 접수 전에 선생님과 꼭 한 번 더 확인하세요.</span>
-            </div>
-          </>
-        )}
-
-        <div style={S.secTitle}>🎤 면접 연습 — 내 생기부로 만든 질문을 실전처럼</div>
-        <InterviewPractice code={codeNow()} major={student.major || ''} />
-
-        {placements.length > 0 && (
-          <>
-            <div style={S.secTitle}>📈 배치 현황 (선생님이 저장한 지원 판정)</div>
-            <div style={S.plList}>
-              {placements.map((p) => {
-                const v = VERDICT_COLOR[p.verdict] || { color: '#5c6b7c', bg: '#f2f5f9', border: '#e3e9f1' };
-                const snap = p.snapshot || {};
-                return (
-                  <div key={p.id} style={S.plRow}>
-                    <span style={{ ...S.plChip, color: v.color, background: v.bg, borderColor: v.border }}>{p.verdict || '—'}</span>
-                    <span style={{ fontWeight: 700 }}>{univLabel(p.univ_name)}</span>
-                    <span>{p.dept}</span>
-                    <span style={{ color: '#8492a5', fontSize: 12 }}>{p.track}{p.type_name ? ` · ${p.type_name}` : ''}</span>
-                    <span style={{ marginLeft: 'auto', color: '#8492a5', fontSize: 12 }}>
-                      70%컷 {snap.cut70 != null ? Number(snap.cut70).toFixed(2) : '—'} · 내 내신 {p.grade != null ? Number(p.grade).toFixed(2) : '—'}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
-
-        <div style={S.secTitle}>📤 내 자료 올리기 (생기부 · 성적표)</div>
-        <div style={{ background: '#f7f9fc', border: '1px solid #e3e9f1', borderRadius: 12, padding: '14px 16px' }}>
-          <p style={{ fontSize: 13, color: '#5c6b7c', margin: '0 0 10px' }}>
-            생활기록부(PDF 권장)나 성적표를 올리면 <b>선생님이 확인 후 분석</b>해 드려요. 분석 결과는 이 페이지의 기록으로 배정됩니다.
-          </p>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <select value={upKind} onChange={(e) => setUpKind(e.target.value)}
-              style={{ padding: '8px 10px', borderRadius: 9, border: '1px solid #d7dfea', background: '#fff', fontSize: 13, color: '#26313e' }}>
-              <option value="생기부">생기부</option>
-              <option value="성적표">성적표</option>
-              <option value="기타">기타 자료</option>
-            </select>
-            <button onClick={() => upRef.current?.click()} disabled={uploading}
-              style={{ ...S.goBtn, width: 'auto', marginTop: 0, padding: '9px 18px', fontSize: 13.5 }}>
-              {uploading ? '올리는 중…' : '📎 파일 선택해서 올리기'}
-            </button>
-            <input ref={upRef} type="file" multiple accept=".pdf,.docx,.hwp,.hwpx,.txt,image/*" style={{ display: 'none' }}
-              onChange={(e) => uploadFiles(e.target.files)} />
-            <span style={{ fontSize: 11.5, color: '#98a4b3' }}>파일당 30MB · PDF/워드/한글/사진</span>
-          </div>
-          {upMsg && <p style={{ fontSize: 12.5, margin: '8px 0 0', color: upMsg.startsWith('✓') ? '#1a7f4e' : '#d64545' }}>{upMsg}</p>}
-          {uploads.length > 0 && (
-            <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 5 }}>
-              {uploads.map((f) => (
-                <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, background: '#fff', border: '1px solid #e3e9f1', borderRadius: 8, padding: '6px 10px' }}>
-                  <span style={{ fontSize: 10.5, fontWeight: 800, color: '#1d6fd6', background: '#e8f1fc', borderRadius: 5, padding: '1px 7px', whiteSpace: 'nowrap' }}>
-                    {String(f.kind || '').replace('학생업로드-', '') || '자료'}
-                  </span>
-                  <span style={{ flex: 1, fontWeight: 600, wordBreak: 'break-all' }}>{f.name}</span>
-                  <span style={{ color: '#8492a5', whiteSpace: 'nowrap' }}>{fmtSize(f.size)} · {String(f.created_at).slice(0, 10)}</span>
-                  <button onClick={() => deleteUpload(f.id)}
-                    style={{ border: 'none', background: 'transparent', color: '#d64545', cursor: 'pointer', fontSize: 12 }}>삭제</button>
-                </div>
-              ))}
-            </div>
+      </header>
+      <nav className="sv-tabs">
+        <div className="sv-wrap" role="tablist" aria-label="메뉴">
+          {tabs.map(([id, label]) => <button key={id} id={`sv-t-${id}`} type="button" role="tab" aria-selected={tab === id} aria-controls={`sv-p-${id}`} onClick={() => { setTab(id); window.scrollTo(0, 0); }}>{label}</button>)}
+        </div>
+      </nav>
+      <main className="sv-wrap sv-main">
+        <div {...panel('todo')}>
+          <StudentWinter code={activeCode} onLoad={setWinterN} />
+          <StudentNews code={activeCode} onLoad={setNewsN} />
+          {winterN === 0 && newsN === 0 && (
+            <section className="sv-card"><h2>지금은 새로운 할 일이 없어</h2><p className="sv-note">선생님이 할 일이나 소식을 올리면 여기에 보여.</p></section>
           )}
         </div>
 
-        <div style={S.secTitle}>📚 나에게 배정된 기록 ({records.length}건)</div>
-        {!records.length && <div style={{ color: '#8492a5', fontSize: 13.5, padding: '8px 2px' }}>아직 배정된 기록이 없습니다.</div>}
-        {records.map((r) => (
-          <div key={r.id} style={S.recBox}>
-            <div style={S.recHead} onClick={() => setOpenRec(openRec === r.id ? null : r.id)}>
-              <span style={S.recType}>{r.type}</span>
-              <span style={{ flex: 1, fontWeight: 700 }}>{r.title}</span>
-              <span style={{ color: '#8492a5', fontSize: 12 }}>{String(r.created_at).slice(0, 10)}</span>
-              <span style={{ color: '#1d6fd6', fontSize: 12, fontWeight: 700 }}>{openRec === r.id ? '닫기 ▲' : '펼치기 ▼'}</span>
-            </div>
-            {openRec === r.id && r.content && r.type === '겨울방학 컨설팅' && (
-              <NewsFrame item={{ kind: r.type, title: r.title, body: r.content, published_at: r.created_at }} />
+        {roadmaps.length > 0 && (
+          <div {...panel('road')}>
+            <section className="sv-card">
+              <h2>생기부 로드맵</h2>
+              <p className="sv-note" style={{ marginBottom: 14 }}>{allItems.length}개 중 {doneCount}개 했어. 끝낸 것에 체크해.</p>
+              {rmMsg && <p className="sv-msg bad" style={{ margin: '0 0 10px' }}>{rmMsg}</p>}
+              <RoadmapView roadmaps={roadmaps} renderMd={mdPreview} onToggle={rmToggle} onSaveItem={rmSaveItem} onDeleteItem={rmDeleteItem} onAddItem={rmAddItem} />
+            </section>
+          </div>
+        )}
+
+        <div {...panel('talk')}>
+          <section className="sv-card">
+            <h2>면접 연습</h2>
+            <InterviewPractice code={codeNow()} major={student.major || ''} />
+          </section>
+        </div>
+
+        {(placements.length > 0 || jeongsiReco?.text) && (
+          <div {...panel('apply')}>
+            {jeongsiReco?.text && (
+              <section className="sv-card">
+                <h2>정시 지원 추천</h2>
+                <p className="sv-note">{[jeongsiReco.exam, jeongsiReco.shared_at && `${new Date(jeongsiReco.shared_at).toLocaleDateString('ko-KR')} 공개`].filter(Boolean).join(' · ')}</p>
+                <div className="sv-body" dangerouslySetInnerHTML={{ __html: mdPreview(jeongsiReco.text) }} />
+                <div className="sv-row">
+                  {['pdf', 'docx'].map((f) => (
+                    <a key={f} className="sv-btn2" href={`${API_BASE}/api/student-view/${encodeURIComponent(codeNow())}/jeongsi-reco/${f}`}>{f === 'pdf' ? 'PDF로 받기' : 'Word로 받기'}</a>
+                  ))}
+                </div>
+                <p className="sv-note" style={{ marginTop: 10 }}>원서를 넣기 전에 선생님과 꼭 한 번 더 확인해.</p>
+              </section>
             )}
-            {openRec === r.id && r.content && r.type !== '겨울방학 컨설팅' && (
-              <div style={S.recBody} dangerouslySetInnerHTML={{ __html: mdPreview(r.content) }} />
+            {placements.length > 0 && (
+              <section className="sv-card">
+                <h2>지원 판정</h2>
+                {placements.map((p) => {
+                  const v = VERDICT_COLOR[p.verdict] || { color: '#5c6b7c', bg: '#f2f5f9' };
+                  const snap = p.snapshot || {};
+                  return (
+                    <div key={p.id} className="sv-line">
+                      <span className="sv-chip" style={{ color: v.color, background: v.bg }}>{p.verdict || '—'}</span>
+                      <span className="grow">
+                        <b>{univLabel(p.univ_name)} {p.dept}</b>
+                        <span className="sv-note" style={{ display: 'block' }}>{[p.track, p.type_name].filter(Boolean).join(' · ')}</span>
+                        <span className="sv-note" style={{ display: 'block' }}>70%컷 {snap.cut70 != null ? Number(snap.cut70).toFixed(2) : '—'} · 내 내신 {p.grade != null ? Number(p.grade).toFixed(2) : '—'}</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </section>
             )}
           </div>
-        ))}
+        )}
 
-        <p style={{ fontSize: 11.5, color: '#98a4b3', marginTop: 18 }}>
-          로드맵 체크·수정, 면접 연습, 내 자료 올리기는 직접 할 수 있고, 선생님이 남긴 기록과 배치 현황은 읽기 전용입니다. 내용에 대한 질문은 선생님께 문의하세요. — 패스파인더 에듀
-        </p>
-      </div>
+        <div {...panel('mine')}>
+          <section className="sv-card">
+            <h2>선생님이 정리해 준 기록</h2>
+            {!records.length && <p className="sv-note">아직 받은 기록이 없어.</p>}
+            {records.map((r) => (
+              <div key={r.id}>
+                <button type="button" className="sv-rec" aria-expanded={openRec === r.id} onClick={() => setOpenRec(openRec === r.id ? null : r.id)}>
+                  <span className="grow"><b>{r.title}</b><small>{r.type} · {day(r.created_at)}</small></span>
+                  <i>{openRec === r.id ? '닫기' : '읽기'}</i>
+                </button>
+                {openRec === r.id && r.content && (r.type === '겨울방학 컨설팅'
+                  ? <div className="sv-body"><NewsFrame item={{ kind: r.type, title: r.title, body: r.content, published_at: r.created_at }} /></div>
+                  : <div className="sv-body" dangerouslySetInnerHTML={{ __html: mdPreview(r.content) }} />)}
+              </div>
+            ))}
+          </section>
+          <section className="sv-card">
+            <h2>내 자료 올리기</h2>
+            <p className="sv-note" style={{ marginBottom: 12 }}>생기부(PDF가 좋아)나 성적표를 올리면 선생님이 보고 정리해 줘. 파일 하나에 30MB까지 돼.</p>
+            <div className="sv-row">
+              <select value={upKind} onChange={(e) => setUpKind(e.target.value)} aria-label="자료 종류" className="sv-btn2">
+                <option value="생기부">생기부</option>
+                <option value="성적표">성적표</option>
+                <option value="기타">기타 자료</option>
+              </select>
+              <button type="button" className="sv-btn" onClick={() => upRef.current?.click()} disabled={uploading}>{uploading ? '올리는 중…' : '파일 골라서 올리기'}</button>
+              <input ref={upRef} type="file" multiple hidden accept=".pdf,.docx,.hwp,.hwpx,.txt,image/*" onChange={(e) => uploadFiles(e.target.files)} />
+            </div>
+            <p role="status" className={`sv-msg${upMsg.startsWith('✓') ? '' : ' bad'}`}>{upMsg}</p>
+            {uploads.length > 0 && <div style={{ marginTop: 14 }}>
+              {uploads.map((f) => (
+                <div key={f.id} className="sv-line">
+                  <span className="grow">{f.name}<span className="sv-note" style={{ display: 'block' }}>{String(f.kind || '').replace('학생업로드-', '') || '자료'} · {fmtSize(f.size)} · {day(f.created_at)}</span></span>
+                  <button type="button" className="sv-del" onClick={() => deleteUpload(f.id)}>지우기</button>
+                </div>
+              ))}
+            </div>}
+          </section>
+        </div>
+      </main>
     </div>
   );
 }
@@ -311,15 +301,4 @@ const S = {
   codeInput: { width: '100%', padding: '14px 16px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.08)', color: '#fff', fontSize: 16, letterSpacing: 2, textAlign: 'center', outline: 'none', boxSizing: 'border-box', textTransform: 'uppercase' },
   goBtn: { width: '100%', padding: 14, marginTop: 14, borderRadius: 10, border: 'none', background: 'linear-gradient(135deg, #5b86d6, #3a63b5)', color: '#fff', fontSize: 15, fontWeight: 600, cursor: 'pointer' },
   backLink: { width: '100%', marginTop: 12, border: 'none', background: 'transparent', color: 'rgba(255,255,255,0.45)', fontSize: 13, cursor: 'pointer' },
-  viewPage: { minHeight: '100vh', background: '#eef2f7', padding: '26px 14px' },
-  viewShell: { maxWidth: 820, margin: '0 auto', background: '#fff', borderRadius: 18, padding: '26px 28px', boxShadow: '0 8px 30px rgba(20,40,80,0.08)', color: '#26313e' },
-  outBtn: { border: '1px solid #d7dfea', background: '#f7f9fc', color: '#5c6b7c', borderRadius: 9, padding: '7px 16px', fontSize: 13, fontWeight: 600, cursor: 'pointer' },
-  secTitle: { fontSize: 14.5, fontWeight: 800, color: '#1c2733', margin: '22px 0 10px', paddingBottom: 6, borderBottom: '2px solid #eef2f7' },
-  plList: { display: 'flex', flexDirection: 'column', gap: 6 },
-  plRow: { display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, padding: '8px 10px', background: '#f7f9fc', border: '1px solid #eef2f7', borderRadius: 10, flexWrap: 'wrap' },
-  plChip: { fontSize: 11.5, fontWeight: 800, borderWidth: 1, borderStyle: 'solid', borderRadius: 7, padding: '2px 9px' },
-  recBox: { border: '1px solid #e3e9f1', borderRadius: 12, marginBottom: 8, overflow: 'hidden' },
-  recHead: { display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', cursor: 'pointer', background: '#fff', fontSize: 13.5, flexWrap: 'wrap' },
-  recType: { fontSize: 11, fontWeight: 800, color: '#7a5fd0', background: '#f1edfc', borderRadius: 6, padding: '2px 8px', whiteSpace: 'nowrap' },
-  recBody: { padding: '12px 18px', borderTop: '1px solid #eef2f7', background: '#fbfcfe', fontSize: 13.5, lineHeight: 1.75, color: '#333' },
 };

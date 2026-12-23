@@ -1,0 +1,56 @@
+/* 학생 페이지 전용 — 앱(선생님 화면)의 어두운 테마와 섞이지 않게 모두 .sv 안에 둔다 */
+.sv { --ink: #14224a; --text: #28344d; --dim: #5d6a82; --line: #dfe5ef; --soft: #f4f6fb; --blue: #2558c4; --green: #17704a; --red: #b83227;
+  min-height: 100vh; background: #edf0f7; color: var(--text); font-size: 15px; line-height: 1.65; word-break: keep-all; overflow-wrap: anywhere; }
+.sv button, .sv select, .sv textarea { font: inherit; }
+.sv button { cursor: pointer; }
+.sv button:disabled { cursor: default; }
+.sv :focus-visible { outline: 3px solid #f0b43c; outline-offset: 2px; }
+.sv-top { background: var(--ink); color: #fff; }
+.sv-wrap { max-width: 760px; margin: 0 auto; padding: 0 16px; }
+.sv-who { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 18px; padding-bottom: 16px; }
+.sv-who h1 { margin: 0; font-size: 21px; font-weight: 800; line-height: 1.3; }
+.sv-who p { margin: 2px 0 0; font-size: 13.5px; color: #c3cee8; }
+.sv-out { flex: none; min-height: 40px; padding: 0 14px; border: 1px solid #ffffff4d; border-radius: 10px; background: none; color: #fff; }
+.sv-tabs { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid var(--line); }
+.sv-tabs .sv-wrap { display: flex; }
+.sv-tabs button { flex: 1; min-height: 50px; padding: 0 4px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--dim); font-weight: 600; white-space: nowrap; }
+.sv-tabs button[aria-selected=true] { color: var(--ink); border-color: var(--blue); font-weight: 800; }
+.sv-main { padding-top: 18px; padding-bottom: 56px; }
+.sv-card { background: #fff; border-radius: 16px; padding: 20px; margin-bottom: 14px; }
+.sv h2 { margin: 0 0 12px; font-size: 18px; font-weight: 800; color: var(--ink); line-height: 1.4; }
+.sv-note { margin: 0; font-size: 13.5px; color: var(--dim); }
+.sv-btn { min-height: 46px; padding: 0 20px; border: 0; border-radius: 11px; background: var(--blue); color: #fff; font-weight: 700; }
+.sv-btn:disabled { background: #d5dcea; color: #5d6a82; }
+.sv-btn2 { display: inline-flex; align-items: center; min-height: 46px; padding: 0 16px; border: 1px solid #c4cee0; border-radius: 11px; background: #fff; color: var(--ink); font-weight: 600; text-decoration: none; }
+.sv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.sv-line { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid var(--line); }
+.sv-line > .grow { flex: 1; min-width: 0; }
+.sv-del { min-height: 40px; padding: 0 8px; border: 0; background: none; color: var(--red); }
+
+/* 겨울방학 */
+.sv-steps { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; margin: 0 0 20px; padding: 0; list-style: none; }
+.sv-steps button, .sv-steps span { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 52px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 700; line-height: 1.25; }
+.sv-steps span { background: var(--soft); border-color: transparent; color: #7a869c; font-weight: 500; }
+.sv-steps small { font-size: 12px; color: var(--green); }
+.sv-steps button[aria-current] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.sv-steps button[aria-current] small { color: #ffd58a; }
+.sv-due { display: flex; justify-content: space-between; gap: 10px; margin: 0 0 6px; font-size: 14px; color: var(--dim); }
+.sv-due b { color: var(--blue); } .sv-due b.late { color: var(--red); } .sv-due b.done { color: var(--green); }
+.sv h3 { margin: 0 0 12px; font-size: 21px; font-weight: 800; color: var(--ink); line-height: 1.4; }
+.sv-detail p { margin: 0 0 13px; white-space: pre-wrap; font-size: 16px; line-height: 1.75; }
+.sv-detail p.hint { padding: 12px 15px; border-radius: 11px; background: var(--soft); font-size: 15px; }
+.sv-hintname { display: block; font-size: 13px; font-weight: 700; color: var(--dim); }
+.sv-goal { margin: 0 0 18px; font-size: 14.5px; color: var(--dim); } .sv-goal b { color: var(--text); }
+.sv-reply { margin: 0 0 18px; padding: 14px 16px; border-radius: 12px; background: #e7f4ed; white-space: pre-wrap; font-size: 16px; } .sv-reply b { display: block; font-size: 13px; color: var(--green); }
+.sv-answer { border-top: 1px solid var(--line); padding-top: 16px; }
+.sv-answer label { font-weight: 700; color: var(--ink); }
+.sv-answer textarea { display: block; width: 100%; margin: 10px 0; padding: 12px; border: 1px solid #c4cee0; border-radius: 11px; background: #fff; color: var(--text); font-size: 16px; line-height: 1.6; resize: vertical; }
+.sv-msg { margin: 10px 0 0; font-size: 14px; color: var(--green); } .sv-msg.bad { color: var(--red); } .sv-msg:empty { display: none; }
+
+/* 기록·지원 */
+.sv-rec { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); text-align: left; }
+.sv-rec .grow { flex: 1; min-width: 0; } .sv-rec b { display: block; font-size: 15.5px; color: var(--ink); } .sv-rec small { font-size: 13px; color: var(--dim); }
+.sv-rec > i { font-style: normal; font-size: 13.5px; font-weight: 700; color: var(--blue); }
+.sv-body { padding: 4px 0 16px; overflow-x: auto; }
+.sv-chip { flex: none; min-width: 48px; padding: 3px 10px; border-radius: 8px; text-align: center; font-size: 13px; font-weight: 800; }
+@media (max-width: 480px) { .sv-card { padding: 18px 16px; } .sv-steps { gap: 4px; } .sv-tabs .sv-wrap { padding: 0 6px; } }
