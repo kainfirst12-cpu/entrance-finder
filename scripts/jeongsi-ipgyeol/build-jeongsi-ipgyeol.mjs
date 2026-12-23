@@ -1,6 +1,7 @@
 // out/ 의 수집 원본 → backend/data/jeongsi-ipgyeol/data.json (git 에 안 올림)
 //   node build-jeongsi-ipgyeol.mjs
 // 그다음: cd backend && node scripts/jeongsi-ipgyeol-upload.mjs  (운영 DB 에 올리기)
+import { areaRule } from "./area-rules.mjs";
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "fs";
 import path from "path";
 import { OUT, DATA_DIR, num, clean } from "./lib.mjs";
@@ -54,6 +55,37 @@ export function normalizeAdigaTable(g) {
   return { cols, head, rows };
 }
 
+// 어디가에 대학이 «1» 로만 채워 올린 줄(비공개·모집 0명 등)은 실제 성적이 아니다 — 그대로 두면 누구에게나 «안정»이 나온다.
+//  · 백분위 1 → 자료 없음(null), noCut: "one". 한쪽(50%·70%)만 1 이면 그쪽만 비운다. 환산 1 도 비운다.
+//  · 공개한 70%컷이 모두 9 이하인 대학(5줄 이상, 예: 송원대)은 백분위 칸에 등급을 적은 것 → noCut: "grade".
+export function dropFakeCuts(rows) {
+  const by = new Map(); let one = 0, grade = 0;
+  for (const r of rows) {
+    if (r.conv50 === 1) r.conv50 = null;
+    if (r.conv70 === 1) r.conv70 = null;
+    if (r.pct50 === 1) r.pct50 = null;
+    if (r.pct70 === 1) { r.pct70 = null; delete r.c70; r.noCut = "one"; one++; }
+    if (r.pct70 != null) by.set(r.unvCd, [...(by.get(r.unvCd) || []), r]);
+  }
+  for (const list of by.values()) if (list.length >= 5 && list.every((r) => r.pct70 <= 9))
+    for (const r of list) { r.pct50 = r.pct70 = null; delete r.c70; r.noCut = "grade"; grade++; }
+  return { one, grade };
+}
+// 평균백분위 70%컷은 «그 줄에 실린 영역(국·수·탐)만의 평균»이다(전 행 검산). 일부 영역만 실린 줄은 학생도 같은 잣대로 비교해야 한다.
+//  areas: 실린 영역("m","kt"…, 셋 다면 안 붙임) · tam1: 탐구 1과목만 실림
+//  pick : 잘 본 영역을 골라 쓰는 대학(area-rules.mjs, 어디가 공식 반영방법) — { must: 반드시 쓰는 영역, pool: 고르는 후보 }
+export function markAreas(rows) {
+  for (const r of rows) {
+    const c = r.c70; if (r.pct70 == null || !c) continue;
+    const t1 = ["t1s", "t1g", "t1j"].some((k) => c[k] != null), t2 = ["t2s", "t2g", "t2j"].some((k) => c[k] != null);
+    const a = (c.k != null ? "k" : "") + (c.m != null ? "m" : "") + (t1 || t2 ? "t" : "");
+    if (t1 !== t2) r.tam1 = true;
+    if (!a || a.length === 3) continue;
+    r.areas = a;
+    const rule = areaRule(r); if (rule) r.pick = rule;
+  }
+}
+
 function readUnivRows(dir) {
   const rows = []; const sig = new Map(); const seen = new Set(); let missCols = 0;
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".json"))) {
@@ -73,7 +105,9 @@ function readUnivRows(dir) {
       }
     }
   }
-  return { rows, sig, missCols };
+  const fake = dropFakeCuts(rows);
+  markAreas(rows);
+  return { rows, sig, missCols, fake };
 }
 // 같은 모집단위 찾기: 대학 코드 + 학과명(띄어쓰기 무시) + 전형명. 전형명이 해마다 조금 바뀌면 학과명만 같은 행이 하나일 때 그것.
 const dk = (s) => String(s ?? "").replace(/\s/g, "");
@@ -88,7 +122,7 @@ function histIndex(rows) {
 function buildUniv() {
   const dir = path.join(OUT, "adiga-jeongsi-raw");
   if (!existsSync(dir)) { console.warn("4년제 원본 없음 — scrape-adiga-jeongsi.mjs 먼저"); return null; }
-  const { rows, sig, missCols } = readUnivRows(dir);
+  const { rows, sig, missCols, fake } = readUnivRows(dir);
   // 다개년 추이: ADIGA_SYR=2025·2024 로 받은 원본이 있으면 행마다 hist { 2025: {pct50,pct70,recruit,rate,fill}, … }
   const years = [];
   // HIST_YEARS= (빈 값)이면 추이를 붙이지 않는다 — 수집이 덜 끝났을 때
@@ -109,6 +143,7 @@ function buildUniv() {
     console.log(`  ${y} 입결 붙은 행 ${hit} / ${rows.length}`);
   }
   console.log(`4년제: 정시 ${rows.length}행 · 대학 ${new Set(rows.map((r) => r.unvCd)).size}곳 · 백분위 70%컷 있는 행 ${rows.filter((r) => r.pct70 != null).length} · 군 없는 행 ${rows.filter((r) => !r.group).length}`);
+  console.log(`  1로 채운 가짜 컷 ${fake.one}행 · 백분위 칸에 등급을 적은 ${fake.grade}행 → 자료 없음 / 일부 영역만 반영 ${rows.filter((r) => r.areas).length}행(선택 반영 ${rows.filter((r) => r.pick).length}) · 탐구 1과목 ${rows.filter((r) => r.tam1).length}행`);
   if (missCols) console.warn(`  ⚠ «백분위 70% 평균백분위» 칸을 못 찾은 표 ${missCols}개`);
   console.log("고른 칸(머리글) 종류:");
   [...sig.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).forEach(([h, c]) => console.log(`  ${c}× ${h}`));

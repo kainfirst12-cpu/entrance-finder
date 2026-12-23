@@ -123,11 +123,13 @@ export function analyzeRow(r, sc, mine, lookup) {
     const t = `${label} 백분위 ${mineV} — 70% 위치 합격자 ${cut}보다 ${sign(d)}`;
     if (d >= 3) pros.push(t); else if (d <= -3) cons.push(t);
   };
-  areaCmp('국어', p.k, c.k);
-  areaCmp('수학', p.m, c.m);
+  // 선택 반영 학과는 학생이 실제로 쓸 영역만 비교한다
+  const uses = (a) => !r.used || r.used.includes(a);
+  if (uses('k')) areaCmp('국어', p.k, c.k);
+  if (uses('m')) areaCmp('수학', p.m, c.m);
   const tCut = (kind) => { const v = [c[`t1${kind}`], c[`t2${kind}`]].filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   const cutKinds = ['s', 'g', 'j'].filter((k) => tCut(k) != null);
-  if (myKind && myKind !== 'mix' && cutKinds.length) {
+  if (!uses('t')) { /* 탐구를 쓰지 않는다 */ } else if (myKind && myKind !== 'mix' && cutKinds.length) {
     if (tCut(myKind) != null) areaCmp(`탐구(${KIND_NAME[myKind]})`, p.t, r1(tCut(myKind)));
     else {
       const cutTxt = cutKinds.map((k) => `${KIND_NAME[k]} ${r1(tCut(k))}`).join('·');
@@ -148,7 +150,11 @@ export function analyzeRow(r, sc, mine, lookup) {
   if (myH != null && c.h != null && myH - c.h >= 2) notes.push(`한국사 ${myH}등급 — 70% 위치 합격자 ${c.h}등급(감점 폭은 대학마다 다름)`);
 
   // 2) 평균백분위 위치(50%컷 = 합격자 가운데)
-  if (mine != null && r.pct50 != null && mine >= r.pct50) pros.push(`국수탐 평균 ${r1(mine)} — 합격자 50%컷(가운데) ${r.pct50}보다도 높음`);
+  if (mine != null && r.pct50 != null && mine >= r.pct50) pros.push(`${r.usedTxt || '국수탐'} 평균 ${r1(mine)} — 합격자 50%컷(가운데) ${r.pct50}보다도 높음`);
+
+  if (r.usedTxt && r.diff != null) notes.push(r.pick
+    ? `잘 본 영역을 골라 반영하는 대학(어디가 2026 반영방법) — 작년 컷도 국·수·탐 중 ${r.used.length}개만의 평균이라 ${r.usedTxt}(${r1(mine)})로 비교. 2027 모집요강에서 선택 방식·영어 반영 확인`
+    : `작년 컷에 실린 영역에 맞춰 ${r.usedTxt}(${r1(mine)})로 비교`);
 
   // 3) 유웨이 자료집(주요대): 반영비율·영어 점수·가산점·한국사
   let adj = null;
@@ -162,7 +168,7 @@ export function analyzeRow(r, sc, mine, lookup) {
     const w = u.reflect.w({ ...p, e: pe });
     let sum = 0, ws = 0;
     // 70%컷(평균백분위)은 국·수·탐만의 평균이라, 보정도 국·수·탐 비중만으로 다시 나눠 같은 잣대로 비교한다(영어는 아래에서 따로 말함)
-    for (const a of ['k', 'm', 't']) if (w[a] != null) { sum += p[a] * w[a]; ws += w[a]; }
+    for (const a of ['k', 'm', 't']) if (w[a] != null && uses(a)) { sum += p[a] * w[a]; ws += w[a]; }
     if (ws) {
       const weighted = sum / ws;
       adj = r1(weighted - mine);
