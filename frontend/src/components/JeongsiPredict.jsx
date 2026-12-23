@@ -603,7 +603,7 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
       && (!f.lean || (f.lean === 'pro' ? r.an.pros.length > r.an.cons.length : r.an.cons.length === 0)))
     .sort((a, b) => (a.b?.order ?? 9) - (b.b?.order ?? 9) || (b.prob ?? -1) - (a.prob ?? -1) || a.univ.localeCompare(b.univ, 'ko')), [rows, C, f.region, f.dayNight, f.q, f.chg, f.rg, f.est, f.years, f.how, f.lean, f.univs, f.field, f.mine, picks?.items]);
   const list = useMemo(() => base.filter((r) => basisOk(r, f.basis)
-    && (f.show === 'un' ? !r.b : f.band ? r.b?.label === f.band && (r.basis !== '수능' || r.n.pct === (f.scale === 'pct')) : (f.mine || f.show === 'all' || (r.b && r.b.order <= (f.show === 'near' ? 2 : 1))))), [base, f.basis, f.scale, f.band, f.show]);
+    && (f.show === 'un' ? !r.b : f.band ? r.b?.label === f.band && (r.basis !== '수능' || r.n.pct === (f.scale === 'pct')) : (f.mine || f.show === 'all' || r.only27 || (r.b && r.b.order <= (f.show === 'near' ? 2 : 1))))), [base, f.basis, f.scale, f.band, f.show]);
   const missed = useMemo(() => {
     const m = new Map(); let n = 0;
     for (const r of base) if (basisOk(r, f.basis) && !r.b) { const k = unjudged(r); m.set(k, (m.get(k) || 0) + 1); n++; }
@@ -618,6 +618,7 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
   if (d.error) return <div style={box}><span style={{ color: '#e05b7a' }}>{d.error}</span></div>;
   if (!rows.length) return <Missing what="전문대 정시 입결(전문대학포털)" />;
   const univCount = new Set(list.map((r) => r.univ)).size;
+  const n27 = f.show === 'un' ? [] : list.filter((r) => r.only27);
   const hasChg = rows.some((r) => r.chg2027?.length);
   return (
     <>
@@ -674,7 +675,7 @@ export function CollegeTab({ sc, setSc, onAuthError, picks, sections }) {
             <input type="checkbox" checked={f.mine} onChange={(e) => setF({ ...f, mine: e.target.checked })} /> ★ 담은 학과만{picks?.items?.length ? ` (${picks.items.length})` : ''}
           </label>
         </div>
-        <div style={{ fontSize: 12.5, marginTop: 8 }}>{list.length}개 학과 · {univCount}개 대학{f.band && <span style={{ color: '#8b95a5' }}> (표에서 고른 «{f.basis} {f.band}»만)</span>}</div>
+        <div style={{ fontSize: 12.5, marginTop: 8 }}>{list.length}개 학과 · {univCount}개 대학{n27.length > 0 && <span style={{ color: '#d4a640' }}> (이 가운데 작년 결과 자료가 없는 대학 {new Set(n27.map((r) => r.univ)).size}곳 {n27.length}개 학과는 목록 맨 아래)</span>}{f.band && <span style={{ color: '#8b95a5' }}> (표에서 고른 «{f.basis} {f.band}»만)</span>}</div>
         {missed.n > 0 && (
           <div style={{ fontSize: 12.5, marginTop: 6 }}>
             <button type="button" className="btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => setF({ ...f, band: '', show: f.show === 'un' ? 'in' : 'un' })}>{f.show === 'un' ? '← 판정한 학과로 돌아가기' : `판정 못 한 학과 ${missed.n}개 보기`}</button>

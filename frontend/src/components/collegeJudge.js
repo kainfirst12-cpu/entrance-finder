@@ -39,7 +39,8 @@ export function normCollege(r) {
 // 판정하지 않는 이유 — hold(줄에 짧게 표시), why(설명). 판정할 수 있으면 null
 export function collegeHold(r, n = normCollege(r)) {
   const soft = softShare(r);
-  if (soft >= 40) return { kind: 'soft', label: softText(r), band: '실기·면접 반영', why: `2027 반영에 ${softText(r)}가 들어가 성적만으로 판정할 수 없음` };
+  if (soft >= 40 && !r.only27) return { kind: 'soft', label: softText(r), band: '실기·면접 반영', why: `2027 반영에 ${softText(r)}가 들어가 성적만으로 판정할 수 없음` };
+  if (r.only27) return { kind: 'none', label: '작년 결과 없음', band: '', why: '전문대학포털 작년(2026) 정시 결과에 이 대학이 없음 — 2027 모집 정보만 표시하며 판정·합격 가능성은 낼 수 없음' };
   if (n.bad === '작년 결과 없음') return { kind: 'none', label: '작년 결과 없음', band: '', why: `작년(2026) 정시 결과 없음${r.rate === 0 ? ' — 지원자 0명' : ''} · 판정·합격 가능성을 낼 수 없음` };
   if (n.bad) return { kind: 'bad', label: '자료 확인 필요', band: '', why: n.bad };
   return null;

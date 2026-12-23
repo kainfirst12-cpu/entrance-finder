@@ -154,7 +154,7 @@ function loadMethods(year) {
     const l = loose.get(`${univ}|${deptKey(dept)}`) || [];
     return { rows: l, renamed: l.length > 0 };
   };
-  return { find, univs };
+  return { find, univs, all: [...exact.values()].flat() };
 }
 function collegeChanges(r, m26, m27) {
   const a = m26.find(r.univ, r.dept).rows.filter((m) => sameType(r.type, m));
@@ -182,6 +182,25 @@ function collegeChanges(r, m26, m27) {
   return out;
 }
 
+// 작년 결과 자료에 대학이 통째로 없는 곳(동양미래대·오산대 등) → 2027 전형방법의 학과를 «작년 결과 없음» 줄(only27)로 넣는다.
+// 정원외 전형은 결과 비교(sameType)와 같은 기준으로 뺀다. 대학 이름이 빈 줄은 어느 대학인지 알 수 없어 뺀다.
+function only27Rows(rows, m27) {
+  const have = new Set(rows.map((r) => r.univ)), seen = new Set(), out = [];
+  for (const m of m27.all) {
+    if (!m.univ || have.has(m.univ) || m.kind === "특별전형(정원외)") continue;
+    for (const [dayNight, seat] of [["주간", num(m.day)], ["야간", num(m.night)]]) {
+      if (!seat) continue;
+      const type = m.name === m.kind ? m.kind : `${m.kind.replace(/\(.*\)$/, "")}(${m.name})`;
+      const key = [m.univ, m.dept, type, dayNight].join("|");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ region: m.region, univ: m.univ, period: m.period, dept: m.dept, quota: null, dayNight, type,
+        basis: num(m.exam) ? "수능" : "학생부", unit: "등급", rate: null, avg: null, min: null, noResult: true, only27: true });
+    }
+  }
+  return out;
+}
+
 function buildCollege() {
   const f = readdirSync(OUT).filter((x) => /^procollege-\d+\.json$/.test(x)).sort().pop();
   if (!f) { console.warn("전문대 원본 없음 — scrape-procollege.mjs 먼저"); return null; }
@@ -190,6 +209,11 @@ function buildCollege() {
   const rows = raw.rows.map(normalizeCollegeRow).filter((r) => r.avg != null || r.min != null || r.rate != null);
   console.log(`전문대: ${rows.length}행 · 대학 ${new Set(rows.map((r) => r.univ)).size}곳 · 등급 단위 ${rows.filter((r) => r.unit === "등급").length}행`);
   const m26 = loadMethods(Number(raw.year)), m27 = loadMethods(Number(raw.year) + 1);
+  if (m27) {
+    const add = only27Rows(rows, m27);
+    rows.push(...add);
+    console.log(`  작년 결과에 없는 대학 ${new Set(add.map((r) => r.univ)).size}곳 ${add.length}행을 2027 전형방법에서 추가: ${[...new Set(add.map((r) => r.univ))].join(", ")}`);
+  }
   if (m26 && m27) {
     let compared = 0;
     for (const r of rows) {
