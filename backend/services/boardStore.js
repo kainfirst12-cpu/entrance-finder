@@ -250,6 +250,9 @@ export async function setStudentCode(studentId, code) {
   await getPool().query(`UPDATE ef_students SET student_code = $1, updated_at = now() WHERE id = $2`, [code, studentId]);
 }
 
+// 선생님만 보는 기록 — 학생 코드로는 내보내지 않는다 (원장 지시 2027-01-01)
+const TEACHER_ONLY_RECORDS = ['컨설턴트 브리핑', '입시상담'];
+
 export async function getStudentByCode(code) {
   if (!dbEnabled()) return null;
   const { rows } = await getPool().query(
@@ -257,7 +260,7 @@ export async function getStudentByCode(code) {
   const student = rows[0];
   if (!student) return null;
   const [{ rows: records }, { rows: placements }, { rows: uploads }, roadmaps] = await Promise.all([
-    getPool().query(`SELECT id, type, title, content, created_at FROM ef_records WHERE student_id = $1 ORDER BY created_at DESC LIMIT 200`, [student.id]),
+    getPool().query(`SELECT id, type, title, content, created_at FROM ef_records WHERE student_id = $1 AND type <> ALL($2::text[]) ORDER BY created_at DESC LIMIT 200`, [student.id, TEACHER_ONLY_RECORDS]),
     getPool().query(`SELECT * FROM ef_placements WHERE student_id = $1 ORDER BY created_at DESC LIMIT 100`, [student.id]),
     // 학생 본인이 올린 파일만 (선생님 첨부는 비공개)
     getPool().query(`SELECT id, name, size, kind, created_at FROM ef_files WHERE student_id = $1 AND kind LIKE '학생업로드%' ORDER BY created_at DESC LIMIT 50`, [student.id]),
