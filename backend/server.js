@@ -20,6 +20,7 @@ import { registerNewsRoutes } from './services/newsStore.js';
 import { makeMaterialStore, registerMaterialRoutes } from './services/materialStore.js';
 import { registerWinterRoutes } from './services/winterConsult.js';
 import { registerWinterWeekRoutes } from './services/winterWeeks.js';
+import { registerCareRoutes } from './services/careBoard.js';
 import { searchEntries as searchIpgyeolEntries, univLabel as ipgUnivLabel, REGIONS as IPG_REGIONS, TRACKS as IPG_TRACKS } from './services/ipgyeolSearch.js';
 import { fieldOf } from './services/deptField.js';
 import { attachSkypassNotes, hasScaleWarning, skypassLoaded } from './services/skypassNotes.js';
@@ -2993,6 +2994,7 @@ registerWinterRoutes(app, { getPool, dbEnabled, requireAdmin, getStudentDossier,
   materials: makeMaterialStore(getPool).digest,
   callAI: callAIModel, univFacts: winterUnivFacts, aiError: friendlyAIError });
 registerWinterWeekRoutes(app, { getPool, dbEnabled, requireAdmin, upload, fixFilename, addFile }); // 🗓 주차판
+registerCareRoutes(app, { getPool, dbEnabled, requireAdmin }); // 📋 비교과 관리판
 
 // 공개 조회 — 코드 자체가 인증 (읽기 전용)
 app.get('/api/student-view/:code', async (req, res) => {
