@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { API_BASE } from '../apiBase';
-import { univLabel, campusBadge, campusOf, sortByCampus } from '../univName';
+import { univLabel, campusBadge, campusOf, parseUniv, sortByCampus } from '../univName';
+import { findPlacementEntry, latestWithDelta, realValue } from '../ipgyeolYear';
 import VerifyPanel from './VerifyPanel';
 import { useAssistantAgent } from '../assistant/useAssistantAgent';
 
@@ -179,20 +180,6 @@ function verdict(cut, g) {
   return { label, ...VCOLORS[label] };
 }
 
-// 최근 연도 값 + 직전 연도 대비 증감
-function latestWithDelta(entry, field, baseYear) {
-  const ys = Object.keys(entry.years).filter((y) => y <= baseYear).sort();
-  if (!ys.length) return { v: null, d: null, y: null };
-  const last = ys[ys.length - 1];
-  const v = entry.years[last][field];
-  let d = null;
-  for (let i = ys.length - 2; i >= 0; i--) {
-    const pv = entry.years[ys[i]][field];
-    if (pv != null && v != null) { d = Math.round((v - pv) * 100) / 100; break; }
-  }
-  return { v, d, y: last };
-}
-
 function Delta({ d, digits = 2 }) {
   if (d == null || d === 0) return null;
   const up = d > 0;
@@ -262,7 +249,7 @@ function cardSignals(card, grade, baseYear, cutPct = 70) {
   }
 
   // ② 합격선 추이 — 올해 판정이 한 단계 밀릴지의 예고
-  const series = ys.map((y) => ({ y, v: e.years[y][CF] })).filter((p) => p.v != null);
+  const series = ys.map((y) => ({ y, v: realValue(e.years[y], CF) })).filter((p) => p.v != null);
   if (series.length >= 2) {
     const a = series[0], b = series[series.length - 1];
     const d = Math.round((b.v - a.v) * 100) / 100;
@@ -342,7 +329,7 @@ function buildSnapshot(entry, baseYear, cutPct = 70) {
   const pct = latestWithDelta(entry, 'pct70', baseYear);
   const series = {};
   for (let y = Number(baseYear) - 3; y <= Number(baseYear); y++) {
-    const v = entry.years[String(y)]?.[cutField(cutPct)];
+    const v = realValue(entry.years[String(y)], cutField(cutPct));
     if (v != null) series[y] = v;
   }
   return { cut70: cut.v, cutYear: cut.y, cutPct, cutSel: sel.v, cutSelYear: sel.y,
@@ -361,7 +348,7 @@ function Card({ card, grade, baseYear, cutPct, onPin, pinned, student, onSave, s
   const CF = cutField(cutPct);
   const yearsWindow = [];
   for (let y = Number(baseYear) - 3; y <= Number(baseYear); y++) yearsWindow.push(String(y));
-  const series = yearsWindow.map((y) => ({ year: y, v: entry.years[y]?.[CF] ?? null }));
+  const series = yearsWindow.map((y) => ({ year: y, v: realValue(entry.years[y], CF) }));
 
   const cut = latestWithDelta(entry, CF, baseYear);
   const rate = latestWithDelta(entry, 'rate', baseYear);
@@ -372,7 +359,7 @@ function Card({ card, grade, baseYear, cutPct, onPin, pinned, student, onSave, s
 
   // 실질경쟁률(추정): 충원까지 반영한 단순 추정치 = 경쟁률 × 모집 / (모집 + 충원)
   const yd = entry.years[cut.y] || {};
-  const real = yd.rate != null && yd.recruit ? Math.round((yd.rate * yd.recruit / (yd.recruit + (yd.fill || 0))) * 100) / 100 : null;
+  const real = yd.rate > 0 && yd.recruit > 0 ? Math.round((yd.rate * yd.recruit / (yd.recruit + (yd.fill || 0))) * 100) / 100 : null;
 
   const v = verdict(cut.v, grade);
   const lowText = sunung?.text || null;
@@ -454,7 +441,7 @@ function Card({ card, grade, baseYear, cutPct, onPin, pinned, student, onSave, s
         <div style={S.sibBox}>
           {jonghapSiblings.map((s) => {
             const sc = latestWithDelta(s, CF, baseYear);
-            const trend = yearsWindow.map((y) => s.years[y]?.[CF]).filter((x) => x != null).map((x) => x.toFixed(1)).join(' → ');
+            const trend = yearsWindow.map((y) => realValue(s.years[y], CF)).filter((x) => x != null).map((x) => x.toFixed(1)).join(' → ');
             return (
               <div key={s.typeName} style={S.sibRow}>
                 <span style={S.sibTag}>종합</span>
@@ -487,13 +474,13 @@ function Card({ card, grade, baseYear, cutPct, onPin, pinned, student, onSave, s
 function DetailModal({ card, guide, guideLoading, onClose }) {
   const { univ, entry, sunung } = card;
   const years = Object.keys(entry.years).sort();
-  const fmt = (v, suffix = '') => (v == null ? '—' : `${v}${suffix}`);
+  const fmt = (row, key, suffix = '') => { const v = realValue(row, key); return v == null ? '—' : `${v}${suffix}`; };
   const EXTRA = [
     { key: 'grade80', label: '등급 80%컷' }, { key: 'grade85', label: '등급 85%컷' },
     { key: 'grade90', label: '등급 90%컷' }, { key: 'grade100', label: '등급 100%컷' },
     { key: 'gradeAvg', label: '등급 평균' },
   ];
-  const extraCuts = EXTRA.filter((x) => years.some((y) => entry.years[y][x.key] != null));
+  const extraCuts = EXTRA.filter((x) => years.some((y) => realValue(entry.years[y], x.key) != null));
   // 해당 전형구분(교과/종합)의 안내 표만 추림
   const guideTables = (guide?.tables || []).filter((t) =>
     t.some((row) => row[0] === '전형명' && row.slice(1).join(' ').includes(entry.track === '교과' ? '교과' : '종합')));
@@ -531,16 +518,16 @@ function DetailModal({ card, guide, guideLoading, onClose }) {
                 return (
                   <tr key={y}>
                     <td style={{ ...S.mTd, fontWeight: 800 }}>{y}</td>
-                    <td style={S.mTd}>{fmt(d.recruit, '명')}{d.carry ? ` (${d.recruitFirst ?? '—'}+${d.carry})` : ''}</td>
-                    <td style={S.mTd}>{fmt(d.rate, ':1')}</td>
-                    <td style={S.mTd}>{fmt(d.fill, '명')}</td>
-                    <td style={S.mTd}>{fmt(d.grade50)}</td>
-                    <td style={{ ...S.mTd, fontWeight: 800, color: '#1d4fa8' }}>{fmt(d.grade70)}</td>
-                    {extraCuts.map((x) => <td key={x.key} style={S.mTd}>{fmt(d[x.key])}</td>)}
-                    <td style={S.mTd}>{fmt(d.score50)}</td>
-                    <td style={S.mTd}>{fmt(d.score70)}</td>
-                    <td style={S.mTd}>{fmt(d.scoreTotal)}</td>
-                    <td style={S.mTd}>{fmt(d.pct70, '%')}</td>
+                    <td style={S.mTd}>{fmt(d, 'recruit', '명')}{d.carry ? ` (${d.recruitFirst ?? '—'}+${d.carry})` : ''}</td>
+                    <td style={S.mTd}>{fmt(d, 'rate', ':1')}</td>
+                    <td style={S.mTd}>{fmt(d, 'fill', '명')}</td>
+                    <td style={S.mTd}>{fmt(d, 'grade50')}</td>
+                    <td style={{ ...S.mTd, fontWeight: 800, color: '#1d4fa8' }}>{fmt(d, 'grade70')}</td>
+                    {extraCuts.map((x) => <td key={x.key} style={S.mTd}>{fmt(d, x.key)}</td>)}
+                    <td style={S.mTd}>{fmt(d, 'score50')}</td>
+                    <td style={S.mTd}>{fmt(d, 'score70')}</td>
+                    <td style={S.mTd}>{fmt(d, 'scoreTotal')}</td>
+                    <td style={S.mTd}>{fmt(d, 'pct70', '%')}</td>
                   </tr>
                 );
               })}
@@ -1414,8 +1401,8 @@ ${(ov.risks || []).length ? `<div class="ov-sec risk"><b>전체 리스크</b><ul
       const ai = aiJudgments[c.key];
       const trend = yearsWin.map((y) => {
         const d = c.entry.years[y];
-        const cv = d?.[cutField(cutPct)];
-        return `<td class="num">${cv != null ? cv.toFixed(2) : '—'}<div class="sub">${d?.rate != null ? `${d.rate}:1` : ''}</div></td>`;
+        const cv = realValue(d, cutField(cutPct));
+        return `<td class="num">${cv != null ? cv.toFixed(2) : '—'}<div class="sub">${realValue(d, 'rate') != null ? `${d.rate}:1` : ''}</div></td>`;
       }).join('');
       return `<div class="card">
         <div class="card-head">
@@ -1785,7 +1772,7 @@ function toggleEdit(){
   // 배치 기록 한 줄 → 카드 한 장. 저장된 건 수치 스냅샷뿐이라 카드로 그리려면 원본 입결을 다시 읽어야 한다.
   function cardFromPlacement(p, d) {
     if (!d) return null;
-    const e = (d.entries || []).find((x) => x.dept === p.dept && x.track === p.track && x.typeName === p.type_name);
+    const e = findPlacementEntry(d.entries, p);
     if (!e) return null;
     const sibs = p.track === '교과'
       ? (d.entries || [])
@@ -1814,10 +1801,25 @@ function toggleEdit(){
         try { const j = await api(`/api/ipgyeol/${cd}`); if (j.success) fetched[cd] = j; }
         catch (e) { if (e.auth) onAuthError?.(); }
       }
+      // 본교로 저장했던 배치가 지금은 분교·제2캠퍼스 학과로 바로잡혔을 수 있다(2027-01 캠퍼스 정리).
+      // 저장 기록은 건드리지 않고, 같은 대학의 다른 캠퍼스에서 찾아 바른 캠퍼스 이름으로 띄운다.
+      const has = (cd, p) => findPlacementEntry((fetched[cd] || univCache[cd])?.entries, p);
+      const homeOf = {};
+      for (const p of placements) {
+        if (!(fetched[p.unv_cd] || univCache[p.unv_cd]) || has(p.unv_cd, p)) continue;
+        const base = parseUniv((fetched[p.unv_cd] || univCache[p.unv_cd]).name).base;
+        for (const u of univs.filter((x) => x.unvCd !== p.unv_cd && parseUniv(x.name).base === base)) {
+          if (!fetched[u.unvCd] && !univCache[u.unvCd]) {
+            try { const j = await api(`/api/ipgyeol/${u.unvCd}`); if (j.success) fetched[u.unvCd] = j; }
+            catch (e) { if (e.auth) onAuthError?.(); }
+          }
+          if (has(u.unvCd, p)) { homeOf[p.id] = u.unvCd; break; }
+        }
+      }
       if (!alive) return;
       const cache = { ...univCache, ...fetched };
       if (Object.keys(fetched).length) setUnivCache(cache);
-      const cards = placements.map((p) => cardFromPlacement(p, cache[p.unv_cd])).filter(Boolean);
+      const cards = placements.map((p) => cardFromPlacement(p, cache[homeOf[p.id] || p.unv_cd])).filter(Boolean);
       setPlacementCards(cards);
       setPlCardsLoading(false);
       // 방금 배치를 바꿨다면 여기서 보고서를 쓴다. 카드가 손에 있는 이 자리라야
