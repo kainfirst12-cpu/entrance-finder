@@ -5,6 +5,8 @@
 // 엔트리 키: unvCd | 학과 | 전형구분(교과/종합/논술/실기) | 정규화 전형명
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, rmSync } from "fs";
 import XLSX from "xlsx";
+import { clean, createCampusResolver } from "./campus.mjs";
+import { num, normType, excelRows } from "./excel.mjs";
 
 const RAW = "out/ipgyeol-raw";
 const XLSX_FILE = "susi-2021-2025.xlsx";
@@ -18,18 +20,6 @@ const adiga = univList.map((u) => {
   const m = u.name.match(/^(.+?)\[(.+)\]$/);
   return { unvCd: u.unvCd, base: m ? m[1] : u.name, campus: m ? m[2] : "본교", region: u.region, name: u.name };
 });
-
-const num = (s) => {
-  const t = String(s ?? "").replace(/,/g, "").replace(/[Xx]$/, "").trim(); // 2021 자료의 마스킹(X) 제거
-  if (!t || t === "-" || /미제출|비공개|해당없음|없음/.test(t)) return null;
-  const n = parseFloat(t);
-  return Number.isFinite(n) ? n : null;
-};
-const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
-// 전형명 정규화: "학생부교과(학생부우수자)"·"학생부우수자전형" → "학생부우수자"
-const normType = (s) => clean(s)
-  .replace(/^학생부\s*(교과|종합)\s*[\(\[]?/, "").replace(/[\)\]]$/, "")
-  .replace(/전형$/, "").replace(/\s/g, "").toLowerCase();
 
 // ── 대학명 → unvCd 매핑 ─────────────────────────────
 const ALIAS = { // 개명·통합 대학
@@ -118,41 +108,26 @@ function getEntry(unvCd, dept, track, typeName) {
   return e;
 }
 
+// 캠퍼스 판별에 쓸 어디가 공식 학과 목록(스크랩은 캠퍼스마다 unvCd 가 따로 있다)
+const raws = readdirSync(RAW).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(`${RAW}/${f}`, "utf8")));
+const official = new Map(raws.map((raw) => [raw.unvCd, Object.values(raw.years || {}).flatMap((t) => Object.values(t))
+  .flatMap((t) => t.tables.flat()).filter((r) => r.length >= 9 && clean(r[0]) === "수시").map((r) => clean(r[3])).filter(Boolean)]));
+
 // ① 엑셀 2021~2025
-const SHEETS = {
-  "2025 수시입결": { name: 0, track: 1, type: 2, dept: 3, recruit: 4, rate: 5, fill: 6, s50: 7, s70: 8, total: 9, g50: 11, g70: 12 },
-  "2024 수시입결": { name: 1, track: 2, type: 3, dept: 4, recruit: 5, rate: 6, fill: 7, s50: 8, s70: 9, total: 10, g50: 11, g70: 12 },
-  "2023 수시입결": { name: 1, track: 2, type: 3, dept: 4, recruit: 5, rate: 6, fill: 7, s50: 8, s70: 9, total: 10, g50: 11, g70: 12 },
-  "2022 수시입결": { name: 0, track: 1, type: 2, dept: 3, recruit: 4, rate: 5, fill: 6, s50: 7, s70: 8, total: 9, g50: 10, g70: 11 },
-  "2021 수시입결": { name: 0, track: 1, type: 2, dept: 3, recruit: 4, rate: 5, fill: 6, s50: null, s70: 7, total: 8, g50: 9, g70: 10 },
-};
-const unmatched = new Map();
-for (const [sheetName, c] of Object.entries(SHEETS)) {
-  const year = sheetName.slice(0, 4);
-  const aoa = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: "" });
-  for (const r of aoa.slice(4)) {
-    const short = clean(r[c.name]);
-    const track = clean(r[c.track]);
-    const dept = clean(r[c.dept]);
-    const typeName = clean(r[c.type]);
-    if (!short || !dept || !track) continue;
-    const unvCd = matchShort(short);
-    if (!unvCd) { unmatched.set(short, (unmatched.get(short) || 0) + 1); continue; }
-    const total = num(r[c.total]);
-    const s70 = c.s70 != null ? num(r[c.s70]) : null;
-    const e = getEntry(unvCd, dept, track, typeName);
-    if (!e.years[year]) e.years[year] = {
-      recruit: num(r[c.recruit]), rate: num(r[c.rate]), fill: num(r[c.fill]),
-      score50: c.s50 != null ? num(r[c.s50]) : null, score70: s70, scoreTotal: total,
-      grade50: num(r[c.g50]), grade70: num(r[c.g70]),
-      pct70: s70 != null && total ? Math.round((s70 / total) * 1000) / 10 : null,
-    };
-  }
+const rows = excelRows(wb);
+const resolveCampus = createCampusResolver({ rows, official });
+const unmatched = new Map(), unsure = new Map();
+for (const r of rows) {
+  const campus = resolveCampus(r);
+  const unvCd = campus ? campus.unvCd : matchShort(r.short);
+  if (!unvCd) { unmatched.set(r.short, (unmatched.get(r.short) || 0) + 1); continue; }
+  if (campus?.unsure) { if (!unsure.has(r.short)) unsure.set(r.short, new Set()); unsure.get(r.short).add(r.dept); }
+  const e = getEntry(unvCd, r.dept, r.track, r.typeName);
+  if (!e.years[r.year]) e.years[r.year] = r.data;
 }
 
 // ② 어디가 스크랩(2026) — 컬럼: 0모집시기 1전형유형 2전형명 3학과 4최초 5이월 6최종 7경쟁률 8충원 9~13환산점수 14총점 15~19환산등급
-for (const file of readdirSync(RAW).filter((f) => f.endsWith(".json"))) {
-  const raw = JSON.parse(readFileSync(`${RAW}/${file}`, "utf8"));
+for (const raw of raws) {
   for (const [syr, types] of Object.entries(raw.years || {})) {
     for (const { label, tables } of Object.values(types)) {
       for (const grid of tables) {
@@ -164,13 +139,17 @@ for (const file of readdirSync(RAW).filter((f) => f.endsWith(".json"))) {
           const total = num(row[14]), s70 = num(row[10]);
           const e = getEntry(raw.unvCd, dept, label, typeName);
           e.typeName = typeName; // 최신 표기 우선
-          e.years[syr] = {
+          const data = {
             recruit: num(row[6]), recruitFirst: num(row[4]), carry: num(row[5]),
             rate: num(row[7]), fill: num(row[8]),
             score50: num(row[9]), score70: s70, scoreTotal: total,
             grade50: num(row[15]), grade70: num(row[16]),
             pct70: s70 != null && total ? Math.round((s70 / total) * 1000) / 10 : null,
           };
+          // 신규 서비스는 최신 연도만 실데이터다(과거는 0으로 채운 빈 행이나 최신 값의 복사본).
+          // 엑셀의 실제 값을 덮어쓰면 안 된다 — 2026-07-31 빌드에서 13,406행이 이렇게 지워졌다.
+          if (e.years[syr] && !("recruitFirst" in e.years[syr])) continue;
+          e.years[syr] = data;
         }
       }
     }
@@ -220,3 +199,4 @@ writeFileSync(`${BK}/ipgyeol-index.json`, JSON.stringify({
   built: "2026-07-31", universities: index,
 }));
 console.log(`대학 ${index.length}개 저장. 미매칭 대학명:`, [...unmatched.entries()].map(([k, v]) => `${k}(${v})`).join(", ") || "없음");
+for (const [k, v] of unsure) console.log(`캠퍼스 미확정(본교에 둠) ${k}: ${[...v].join(", ")}`);

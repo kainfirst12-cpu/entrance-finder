@@ -69,8 +69,11 @@ export function buildIndex() {
     for (const e of j.entries || []) {
       const y = {};
       for (const [yr, d] of Object.entries(e.years || {})) {
-        // 경쟁률·모집인원 0은 실제 값이 아니라 미기재다. 그대로 두면 '경쟁률 낮은 순'이 빈칸으로 뒤덮인다.
-        y[yr] = [d.grade70 ?? null, d.rate > 0 ? d.rate : null, d.fill ?? null, d.recruit > 0 ? d.recruit : null];
+        // 등급·경쟁률·모집인원 0은 실제 값이 아니라 미기재다. 그대로 두면 '경쟁률 낮은 순'이 빈칸으로 뒤덮인다.
+        // 충원 0명은 모집·경쟁률이 실제로 있는 해에만 진짜 0이다(화면의 ipgyeolYear.js 와 같은 기준).
+        const filled = d.rate > 0 || d.recruit > 0;
+        y[yr] = [d.grade70 > 0 ? d.grade70 : null, d.rate > 0 ? d.rate : null,
+          d.fill > 0 || (d.fill === 0 && filled) ? d.fill : null, d.recruit > 0 ? d.recruit : null];
       }
       idx.push({ u: j.unvCd, d: e.dept, t: e.track, tn: e.typeName, f: fieldOf(e.dept), y });
     }
@@ -91,7 +94,8 @@ function loadUniv(unvCd) {
   return j;
 }
 
-// 기준연도 이하 최신값 + 직전 비교값
+// 기준연도 이하 최신값 + 비교값.
+// prevG = 가장 가까운 과거 실제 컷(완화·상승 추세 검색용), lastG = 바로 앞 해 컷(화면·AI에 '전년대비'로 나가는 값)
 function pickLatest(y, baseYear) {
   const ys = Object.keys(y).filter((k) => k <= baseYear).sort();
   if (!ys.length) return null;
@@ -101,7 +105,8 @@ function pickLatest(y, baseYear) {
   for (let i = ys.length - 2; i >= 0; i--) {
     if (y[ys[i]][0] != null) { prevG = y[ys[i]][0]; break; }
   }
-  return { year: last, g70, rate, fill, recruit, prevG };
+  const lastG = y[String(Number(last) - 1)]?.[0] ?? null;
+  return { year: last, g70, rate, fill, recruit, prevG, lastG };
 }
 
 export function verdictOf(cut, grade) {
@@ -172,9 +177,10 @@ export function searchEntries(filter = {}) {
     if (filter.rateMax != null && (L.rate == null || L.rate > Number(filter.rateMax))) continue;
     if (filter.recruitMin != null && (L.recruit == null || L.recruit < Number(filter.recruitMin))) continue;
 
-    const delta = L.prevG != null ? Math.round((L.g70 - L.prevG) * 100) / 100 : null;
-    if (filter.trend === 'easing' && !(delta != null && delta >= 0.1)) continue;      // 컷 등급이 높아짐 = 완화
-    if (filter.trend === 'tightening' && !(delta != null && delta <= -0.1)) continue; // 컷 등급이 낮아짐 = 상승
+    const diff = (p) => (p != null ? Math.round((L.g70 - p) * 100) / 100 : null);
+    const trend = diff(L.prevG), delta = diff(L.lastG);
+    if (filter.trend === 'easing' && !(trend != null && trend >= 0.1)) continue;      // 컷 등급이 높아짐 = 완화
+    if (filter.trend === 'tightening' && !(trend != null && trend <= -0.1)) continue; // 컷 등급이 낮아짐 = 상승
 
     const sn = sunungFor(u, row.t);
     if (filter.sunung === 'none' && sn) continue;
@@ -187,7 +193,7 @@ export function searchEntries(filter = {}) {
       unvCd: row.u, univName: u.name, region: u.region, campus: u.campus,
       dept: row.d, track: row.t, typeName: row.tn, field: row.f,
       cut70: L.g70, cutYear: L.year, rate: L.rate, fill: L.fill, recruit: L.recruit,
-      delta, verdict: v,
+      delta, trend, verdict: v,
     });
   }
 
@@ -199,7 +205,7 @@ export function searchEntries(filter = {}) {
     easy: (a, b) => b.cut70 - a.cut70,            // 컷이 높은(여유 있는) 순
     rate: (a, b) => (a.rate ?? 1e9) - (b.rate ?? 1e9),
     recruit: (a, b) => (b.recruit ?? -1) - (a.recruit ?? -1),
-    trend: (a, b) => (b.delta ?? -1e9) - (a.delta ?? -1e9),
+    trend: (a, b) => (b.trend ?? -1e9) - (a.trend ?? -1e9),
   }[sortBy] || ((a, b) => a.cut70 - b.cut70);
   hits.sort(cmp);
 
