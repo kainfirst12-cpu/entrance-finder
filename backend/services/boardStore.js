@@ -251,7 +251,7 @@ export async function setStudentCode(studentId, code) {
 }
 
 // 선생님만 보는 기록 — 학생 코드로는 내보내지 않는다 (원장 지시 2027-01-01)
-const TEACHER_ONLY_RECORDS = ['컨설턴트 브리핑', '입시상담', '생기부 분석'];
+const TEACHER_ONLY_RECORDS = ['컨설턴트 브리핑', '입시상담', '생기부 분석', '입결 분석'];
 
 export async function getStudentByCode(code) {
   if (!dbEnabled()) return null;
