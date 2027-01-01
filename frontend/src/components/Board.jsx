@@ -646,7 +646,7 @@ function StudentDetail({ student, columns, onClose, onChanged, onError, onAnalyz
         <label style={S.label}>보완점 / 메모</label>
         <textarea style={S.textarea} rows={3} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} placeholder="보완할 점, 상담 메모 등" />
 
-        <div style={S.sectionTitle}>학생 열람 코드 — 학생이 코드만으로 본인 기록·배치를 봅니다</div>
+        <div style={S.sectionTitle}>학생 열람 코드 — 학생이 코드만으로 본인 할 일·로드맵·면접 연습을 봅니다</div>
         <div style={S.addRow}>
           {student.student_code ? (
             <>
