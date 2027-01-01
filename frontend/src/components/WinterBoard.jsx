@@ -17,7 +17,7 @@ async function api(path, method = 'GET', body) {
 const uniq = (a) => [...new Set(a.filter(Boolean))].sort((x, y) => x.localeCompare(y, 'ko'));
 const size = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
-export default function WinterBoard({ onAuthError }) {
+export default function WinterBoard({ onAuthError, onCodes, reload = 0 }) {
   const [weeks, setWeeks] = useState([]);
   const [items, setItems] = useState([]);
   const [loaded, setLoaded] = useState(false);
@@ -37,6 +37,9 @@ export default function WinterBoard({ onAuthError }) {
   const load = async () => { const j = await api(''); setWeeks(j.weeks); setItems(j.items); setLoaded(true); return j; };
   useEffect(() => { run(async () => { const j = await load(); setPubWeek(currentWeek(j.weeks)); }); }, []);
 
+  useEffect(() => { if (reload) run(load); }, [reload]); // 코드 탭에서 코드를 만들면 «코드 없음»을 다시 읽는다
+
+  const noCodeAll = items.filter((s) => !s.has_code).length;
   const metaOf = (n) => weeks.find((w) => w.week === n);
   const cell = (s, n) => stateOf(s.weeks.find((w) => w.week === n), metaOf(n));
   const shown = useMemo(() => items.filter((s) => (!f.region || s.region === f.region) && (!f.grade || gradeOf(s) === f.grade)
@@ -89,6 +92,7 @@ export default function WinterBoard({ onAuthError }) {
     <div style={S.page}>
       <h2 style={{ margin: '0 0 4px', fontSize: 21 }}>겨울방학 주차판</h2>
       <p style={S.dim}>월요일에 카톡으로 하나 보내고, 목요일까지 받고, 일요일까지 두 줄로 답합니다. 카톡으로 답한 뒤 같은 답을 칸에 저장하면 «답함»으로 바뀝니다.</p>
+      {noCodeAll > 0 && onCodes && <p style={{ margin: '0 0 12px', fontSize: 14 }}>학생이 화면에 들어오려면 코드가 있어야 합니다. 코드 없는 학생 <b>{noCodeAll}명</b> <button type="button" onClick={onCodes} style={{ ...S.btn, marginLeft: 6 }}>학생 코드 만들러 가기</button></p>}
       <div style={S.card}>
         <div style={S.row}>
           {sel('region', '지역', uniq(items.map((s) => s.region)))}

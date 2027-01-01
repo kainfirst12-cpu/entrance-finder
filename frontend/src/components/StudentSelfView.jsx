@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { API_BASE } from '../apiBase';
 import { univLabel } from '../univName';
 import StudentRoadmap from './StudentRoadmap';
@@ -67,9 +67,17 @@ export default function StudentSelfView({ onBack }) {
   const [tab, setTab] = useState('todo');
   const [winterN, setWinterN] = useState(null); // 공개된 주차·소식 수. null = 아직 불러오는 중
   const [newsN, setNewsN] = useState(null);
+  const [peek, setPeek] = useState(false); // 선생님이 확인용으로 연 화면 — 아무것도 저장되지 않는다
+  useEffect(() => {
+    const c = sessionStorage.getItem('ef_peek');
+    if (!c) return;
+    sessionStorage.removeItem('ef_peek');
+    setPeek(true); setCode(c);
+    fetchData(c, true).then((d) => { setActiveCode(c); setData(d); }).catch((e) => setError(e.message));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fetchData = async (c) => {
-    const res = await fetch(`${API_BASE}/api/student-view/${encodeURIComponent(c)}`);
+  const fetchData = async (c, look = peek) => {
+    const res = await fetch(`${API_BASE}/api/student-view/${encodeURIComponent(c)}${look ? '?peek=1' : ''}`);
     const j = await res.json();
     if (!j.success) throw new Error(j.message || '조회 실패');
     return j;
@@ -166,11 +174,12 @@ export default function StudentSelfView({ onBack }) {
     (placements.length > 0 || jeongsiReco?.text) && ['apply', '지원'],
     ['mine', '내 기록'],
   ].filter(Boolean);
-  const leave = () => { setData(null); setCode(''); setActiveCode(''); setTab('todo'); setWinterN(null); setNewsN(null); setOpenRec(null); setUpMsg(''); setRmMsg(''); };
+  const leave = () => { setPeek(false); setData(null); setCode(''); setActiveCode(''); setTab('todo'); setWinterN(null); setNewsN(null); setOpenRec(null); setUpMsg(''); setRmMsg(''); };
   // 탭을 옮겨도 쓰던 글과 연습이 사라지지 않게, 화면을 없애지 않고 가리기만 한다
   const panel = (id) => ({ id: `sv-p-${id}`, role: 'tabpanel', 'aria-labelledby': `sv-t-${id}`, hidden: tab !== id });
   return (
     <div className="sv">
+      {peek && <p className="sv-peek">선생님 확인용 화면입니다. 눌러도 저장되지 않습니다.</p>}
       <header className="sv-top">
         <div className="sv-wrap sv-who">
           <div>
@@ -185,12 +194,12 @@ export default function StudentSelfView({ onBack }) {
           {tabs.map(([id, label]) => <button key={id} id={`sv-t-${id}`} type="button" role="tab" aria-selected={tab === id} aria-controls={`sv-p-${id}`} onClick={() => { setTab(id); window.scrollTo(0, 0); }}>{label}</button>)}
         </div>
       </nav>
-      <main className="sv-wrap sv-main">
+      <main className="sv-wrap sv-main" {...(peek ? { inert: '' } : {})}>
         <div {...panel('todo')}>
           <StudentWinter code={activeCode} onLoad={setWinterN} />
           <StudentNews code={activeCode} onLoad={setNewsN} />
           {winterN === 0 && newsN === 0 && (
-            <section className="sv-card"><h2>지금은 새로운 할 일이 없어</h2><p className="sv-note">선생님이 할 일이나 소식을 올리면 여기에 보여.</p></section>
+            <section className="sv-card"><h2>잘 들어왔어</h2><p className="sv-note">선생님이 할 일을 준비하고 있어. 열리면 바로 여기에 보여.</p></section>
           )}
         </div>
 

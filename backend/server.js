@@ -13,7 +13,7 @@ import {
   listExamScores, saveExamScores, deleteExamScores, getExamScoresOwner,
   getJeongsiPicks, saveJeongsiPicks, shareJeongsiReco, getSharedJeongsiReco, markJeongsiRecoSeen,
   listSuhaeng, getSuhaeng, createSuhaeng, deleteSuhaeng, getSuhaengOwner,
-  setStudentCode, getStudentByCode, getStudentDossier,
+  setStudentCode, markCodeSeen, getStudentByCode, getStudentDossier,
   getStudentIdByCode, countStudentUploads, deleteStudentUpload,
 } from './services/boardStore.js';
 import { registerNewsRoutes } from './services/newsStore.js';
@@ -296,6 +296,21 @@ const app = express();
 app.set('trust proxy', true); // Railway 프록시 뒤에서 실제 클라이언트 IP 파악
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
+
+// 코드를 마구 넣어 맞히는 것을 막는다 — 한 곳에서 10분에 30번 틀리면 잠시 쉬게 한다
+const codeMiss = new Map(); // ip → {n, until}
+app.use('/api/student-view', (req, res, next) => {
+  const ip = String(req.headers['x-real-ip'] || (req.headers['x-forwarded-for'] || '').split(',').pop() || req.socket?.remoteAddress || '').trim();
+  const now = Date.now(), m = codeMiss.get(ip);
+  if (m && m.until > now && m.n >= 30) return res.status(429).json({ success: false, message: '코드를 여러 번 잘못 넣었어요. 10분 뒤에 다시 해 주세요' });
+  res.on('finish', () => {
+    if (![400, 404].includes(res.statusCode)) return;
+    const c = codeMiss.get(ip);
+    if (c && c.until > Date.now()) c.n += 1; else codeMiss.set(ip, { n: 1, until: Date.now() + 600e3 });
+    if (codeMiss.size > 5000) for (const [k, v] of codeMiss) if (v.until <= Date.now()) codeMiss.delete(k);
+  });
+  next();
+});
 
 // 비밀키가 없으면 매 기동마다 무작위 키 — 'secret' 같은 고정 기본값은 누구나 관리자 토큰을 위조할 수 있어 절대 두지 않는다.
 // (무작위 키면 재시작 때 로그인이 풀리는 불편만 있고 위조는 못 한다. Railway 에는 JWT_SECRET 을 꼭 둘 것.)
@@ -2984,8 +2999,10 @@ app.get('/api/student-view/:code', async (req, res) => {
   try {
     const code = String(req.params.code || '').trim().toUpperCase();
     if (!/^S[0-9A-F]{8}$/.test(code)) return res.status(400).json({ success: false, message: '유효하지 않은 코드 형식입니다' });
-    const data = await getStudentByCode(code);
+    const peek = req.query.peek === '1'; // 선생님이 확인용으로 연 것은 «들어옴»으로 세지 않는다
+    const data = await getStudentByCode(code, { peek });
     if (!data) return res.status(404).json({ success: false, message: '해당 코드의 학생을 찾을 수 없습니다' });
+    if (!peek) await markCodeSeen(data.student.id).catch(() => {});
     res.json({ success: true, ...data });
   } catch (e) { res.status(500).json({ success: false, message: e.message }); }
 });

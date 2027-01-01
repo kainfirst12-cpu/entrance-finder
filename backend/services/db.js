@@ -339,6 +339,8 @@ export async function initDb() {
 
     // 학생 셀프 열람 코드 (코드만으로 본인 배정 내용 조회)
     await pool.query(`ALTER TABLE ef_students ADD COLUMN IF NOT EXISTS student_code TEXT;`);
+    // 코드를 학생에게 보낸 날(선생님이 누름)과 학생이 마지막으로 들어온 때
+    await pool.query(`ALTER TABLE ef_students ADD COLUMN IF NOT EXISTS code_sent_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS code_seen_at TIMESTAMPTZ;`);
     await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_ef_students_code ON ef_students(student_code) WHERE student_code IS NOT NULL;`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_ef_students_owner ON ef_students(owner_id);`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_ef_grades_student ON ef_grades(student_id);`);
