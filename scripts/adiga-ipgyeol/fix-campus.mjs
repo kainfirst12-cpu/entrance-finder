@@ -25,9 +25,8 @@ const load = (cd) => {
 };
 const index = JSON.parse(readFileSync(`${BK}/ipgyeol-index.json`, "utf8"));
 
-// 어디가 스크랩에서 온 행만 recruitFirst(최초모집) 칸이 있다 → 캠퍼스별 공식 학과 목록
-const official = new Map(index.universities.map(({ unvCd }) => [unvCd,
-  load(unvCd).j.entries.filter((e) => Object.values(e.years).some((r) => "recruitFirst" in r)).map((e) => e.dept)]));
+// 캠퍼스별 어디가 학과 목록(스크랩 기준 고정본). 입결 파일의 스크랩 행은 엑셀 값으로 바뀌므로 거기서 다시 뽑으면 목록이 줄어든다.
+const official = new Map(Object.entries(JSON.parse(readFileSync(new URL("./campus-depts.json", import.meta.url), "utf8"))));
 const resolve = createCampusResolver({ rows, official });
 
 const keyOf = (dept, track, type) => `${dept}|${track}|${normType(type)}`;

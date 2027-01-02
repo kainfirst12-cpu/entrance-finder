@@ -4,10 +4,10 @@ import { clean } from "./campus.mjs";
 
 // full = 2023 시트에만 있는 '대학어디가' 정식 명칭 열
 export const SHEETS = {
-  "2025 수시입결": { name: 0, track: 1, type: 2, dept: 3, recruit: 4, rate: 5, fill: 6, s50: 7, s70: 8, total: 9, g50: 11, g70: 12 },
-  "2024 수시입결": { name: 1, track: 2, type: 3, dept: 4, recruit: 5, rate: 6, fill: 7, s50: 8, s70: 9, total: 10, g50: 11, g70: 12 },
-  "2023 수시입결": { full: 0, name: 1, track: 2, type: 3, dept: 4, recruit: 5, rate: 6, fill: 7, s50: 8, s70: 9, total: 10, g50: 11, g70: 12 },
-  "2022 수시입결": { name: 0, track: 1, type: 2, dept: 3, recruit: 4, rate: 5, fill: 6, s50: 7, s70: 8, total: 9, g50: 10, g70: 11 },
+  "2025 수시입결": { name: 0, track: 1, type: 2, dept: 3, recruit: 4, rate: 5, fill: 6, s50: 7, s70: 8, total: 9, g50: 11, g70: 12, g85: 13, g90: 14, avg: 15 },
+  "2024 수시입결": { name: 1, track: 2, type: 3, dept: 4, recruit: 5, rate: 6, fill: 7, s50: 8, s70: 9, total: 10, g50: 11, g70: 12, g90: 13, avg: 16 },
+  "2023 수시입결": { full: 0, name: 1, track: 2, type: 3, dept: 4, recruit: 5, rate: 6, fill: 7, s50: 8, s70: 9, total: 10, g50: 11, g70: 12, g90: 13, avg: 16 },
+  "2022 수시입결": { name: 0, track: 1, type: 2, dept: 3, recruit: 4, rate: 5, fill: 6, s50: 7, s70: 8, total: 9, g50: 10, g70: 11, g90: 12 },
   "2021 수시입결": { name: 0, track: 1, type: 2, dept: 3, recruit: 4, rate: 5, fill: 6, s50: null, s70: 7, total: 8, g50: 9, g70: 10 },
 };
 
@@ -36,6 +36,8 @@ export function excelRows(wb) {
           recruit: num(r[c.recruit]), rate: num(r[c.rate]), fill: num(r[c.fill]),
           score50: c.s50 != null ? num(r[c.s50]) : null, score70: s70, scoreTotal: total,
           grade50: num(r[c.g50]), grade70: num(r[c.g70]),
+          grade85: c.g85 != null ? num(r[c.g85]) : null, grade90: c.g90 != null ? num(r[c.g90]) : null,
+          gradeAvg: c.avg != null ? num(r[c.avg]) : null,
           pct70: s70 != null && total ? Math.round((s70 / total) * 1000) / 10 : null,
         },
       });
