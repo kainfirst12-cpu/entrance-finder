@@ -147,3 +147,5 @@
 .sv-rec .iv-has { display: block; color: var(--green); font-weight: 700; }
 
 @media (max-width: 480px) { .sv-card { padding: 18px 16px; } .sv-steps { gap: 4px; } .sv-tabs .sv-wrap { padding: 0 6px; } }
+.sv-peek { margin: 0; padding: 8px 16px; background: #ffe9b8; color: #5b3d00; font-size: 14px; font-weight: 700; text-align: center; }
+.sv-answer + .sv-steps { margin: 20px 0 0; }

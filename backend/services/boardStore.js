@@ -247,13 +247,17 @@ export async function getSuhaengOwner(id) {
 
 // ── 학생 셀프 열람 코드 ────────────────────────────────
 export async function setStudentCode(studentId, code) {
-  await getPool().query(`UPDATE ef_students SET student_code = $1, updated_at = now() WHERE id = $2`, [code, studentId]);
+  // 코드가 바뀌면 옛 코드로 보낸 기록은 뜻이 없다 — 다시 «보내기 전»으로
+  await getPool().query(`UPDATE ef_students SET student_code = $1, code_sent_at = NULL, code_seen_at = NULL, updated_at = now() WHERE id = $2`, [code, studentId]);
+}
+export async function markCodeSeen(studentId) {
+  await getPool().query(`UPDATE ef_students SET code_seen_at = now() WHERE id = $1`, [studentId]);
 }
 
 // 선생님만 보는 기록 — 학생 코드로는 내보내지 않는다 (원장 지시 2027-01-01)
 const TEACHER_ONLY_RECORDS = ['컨설턴트 브리핑', '입시상담', '생기부 분석', '입결 분석'];
 
-export async function getStudentByCode(code) {
+export async function getStudentByCode(code, { peek = false } = {}) {
   if (!dbEnabled()) return null;
   const { rows } = await getPool().query(
     `SELECT id, name, school, grade, major, target_univ, student_code FROM ef_students WHERE student_code = $1`, [code]);
@@ -266,7 +270,7 @@ export async function getStudentByCode(code) {
     listRoadmaps(student.id),
   ]);
   const jr = await getSharedJeongsiReco(student.id);
-  if (jr) await markJeongsiRecoSeen(student.id);
+  if (jr && !peek) await markJeongsiRecoSeen(student.id);
   const jeongsiReco = jr ? { text: jr.text, exam: jr.exam, shared_at: jr.shared_at } : null;
   // 지원 판정 카드도 선생님만 본다 (원장 지시 2027-01-01) — 화면이 배열을 기대하므로 빈 배열로 보낸다
   return { student, records, placements: [], uploads, roadmaps, jeongsiReco };

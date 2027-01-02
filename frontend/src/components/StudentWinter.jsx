@@ -62,23 +62,15 @@ export default function StudentWinter({ code, onLoad }) {
   return (
     <section className="sv-card">
       <h2>내 겨울방학</h2>
-      <ol className="sv-steps" aria-label="주차">
-        {ALL.map((n) => {
-          const w = weeks.find((x) => x.week === n);
-          if (!w) return <li key={n}><span aria-label={`${n}주, 아직 열리지 않음`}>{n}주</span></li>;
-          const ok = ['done', 'sent'].includes(state(w));
-          return <li key={n}><button type="button" onClick={() => go(n)} aria-current={n === week ? 'step' : undefined} aria-label={`${n}주 ${w.name}, ${LABEL[state(w)]}`}>{n}주{ok && <small>✓</small>}</button></li>;
-        })}
-      </ol>
       <p className="sv-due"><span>{cur.week}주 · {md(cur.due)}(목)까지</span><b className={now}>{LABEL[now]}</b></p>
       <h3>{cur.title}</h3>
+      {cur.goal && <p className="sv-goal"><b>여기까지 하면 끝:</b> {cur.goal}</p>}
       {cur.reply && <div className="sv-reply"><b>선생님 답</b>{cur.reply}</div>}
       <div className="sv-detail">
         {String(cur.detail || '').split(/\n{2,}/).filter(Boolean).map((t, i) => (t.startsWith(HINT)
           ? <p key={i} className="hint"><span className="sv-hintname">막히면 이렇게 해 봐</span>{t.slice(HINT.length).trim()}</p>
           : <p key={i}>{t}</p>))}
       </div>
-      {cur.goal && <p className="sv-goal"><b>여기까지 하면 끝:</b> {cur.goal}</p>}
       <div className="sv-answer">
         <label htmlFor="sv-winter-note">내 답</label>
         <p className="sv-note">카톡으로 보냈으면 여기에는 안 적어도 돼.</p>
@@ -92,6 +84,14 @@ export default function StudentWinter({ code, onLoad }) {
         </div>
         <p role="status" className={`sv-msg${msg.startsWith('⚠') ? ' bad' : ''}`}>{msg}</p>
       </div>
+      <ol className="sv-steps" aria-label="주차">
+        {ALL.map((n) => {
+          const w = weeks.find((x) => x.week === n);
+          if (!w) return <li key={n}><span aria-label={`${n}주, 아직 열리지 않음`}>{n}주</span></li>;
+          const ok = ['done', 'sent'].includes(state(w));
+          return <li key={n}><button type="button" onClick={() => go(n)} aria-current={n === week ? 'step' : undefined} aria-label={`${n}주 ${w.name}, ${LABEL[state(w)]}`}>{n}주{ok && <small>✓</small>}</button></li>;
+        })}
+      </ol>
     </section>
   );
 }

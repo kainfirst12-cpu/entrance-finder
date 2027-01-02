@@ -2,6 +2,8 @@
 // 학생마다 8주 할 일을 두고, 학생이 올리면 선생님이 두 줄로 답한다.
 // ⚠ 할 일은 비공개로 만들어진다. 선생님이 «공개»한 주만 학생 코드 화면에 나간다.
 
+import crypto from 'crypto';
+
 export const WINTER_WEEKS_SCHEMA = `
   CREATE TABLE IF NOT EXISTS ef_winter_plans (
     student_id INTEGER PRIMARY KEY REFERENCES ef_students(id) ON DELETE CASCADE,
@@ -156,6 +158,34 @@ export function registerWinterWeekRoutes(app, d) {
          FROM ef_students s WHERE s.id = w.student_id AND s.owner_id = $1 AND w.student_id = ANY($2::int[]) AND w.week = ANY($3::int[])
        RETURNING w.student_id`, [owner, ids, weeks, b.published]);
     res.json({ success: true, changed: rows.length });
+  }));
+  // ── 학생 코드 — 만들기와 «보냄» 표시. 카톡은 선생님이 직접 보낸다 ──
+  app.get('/api/winter-weeks/codes', ...admin(async (_req, res, owner) => {
+    const items = await q(
+      `SELECT s.id, s.name, s.school, s.grade, s.student_code AS code, s.code_sent_at AS sent_at, s.code_seen_at AS seen_at,
+              COALESCE((SELECT array_agg(w.week ORDER BY w.week) FROM ef_winter_weeks w WHERE w.student_id = s.id AND w.published_at IS NOT NULL), '{}') AS open_weeks
+         FROM ef_winter_plans p JOIN ef_students s ON s.id = p.student_id WHERE s.owner_id = $1 ORDER BY s.name, s.id`, [owner]);
+    res.json({ success: true, weeks: WEEKS, items });
+  }));
+  // 코드가 없는 학생에게만 만든다 — 이미 쓰는 코드는 바꾸지 않는다
+  app.post('/api/winter-weeks/codes', ...admin(async (req, res, owner) => {
+    const ids = [...new Set((Array.isArray(req.body?.studentIds) ? req.body.studentIds : []).map(intId))].filter((v) => v != null);
+    if (!ids.length) throw new Bad('학생을 골라 주세요');
+    let made = 0;
+    for (const id of ids) {
+      const r = await q(
+        `UPDATE ef_students SET student_code = $3, code_sent_at = NULL, code_seen_at = NULL, updated_at = now()
+          WHERE id = $1 AND owner_id = $2 AND student_code IS NULL AND EXISTS (SELECT 1 FROM ef_winter_plans p WHERE p.student_id = $1) RETURNING id`,
+        [id, owner, 'S' + crypto.randomBytes(4).toString('hex').toUpperCase()]);
+      made += r.length;
+    }
+    res.json({ success: true, made });
+  }));
+  app.put('/api/winter-weeks/:sid/sent', ...admin(async (req, res, owner) => {
+    const id = await mine(req, res, owner); if (id == null) return;
+    const r = await q('UPDATE ef_students SET code_sent_at = CASE WHEN $2::boolean THEN now() END WHERE id = $1 AND student_code = $3 RETURNING id', [id, req.body?.sent === true, text(req.body?.code, 20)]);
+    if (!r.length) throw new Bad('코드가 그사이 바뀌었습니다. 새로고침한 뒤 새 안내문을 보내 주세요'); // 옛 안내문을 보내고 새 코드를 보냈다고 적는 것을 막는다
+    res.json({ success: true });
   }));
   app.get('/api/winter-weeks/:sid', ...admin(async (req, res, owner) => {
     const id = await mine(req, res, owner); if (id == null) return;
